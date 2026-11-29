@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const API = 8788, WEB = 4174;
+/** E2E contra la BD de prueba (npm run db:test en api/). Puertos propios para no tocar el entorno de desarrollo. */
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
@@ -7,14 +9,13 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:4173', serviceWorkers: 'block', trace: 'retain-on-failure' },
-  projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }, testMatch: /capturas\.spec\.ts/ },
-  ],
-  // Requiere la BD en Docker (docker compose up). Levanta la API y la web ya compilada.
+  use: { baseURL: `http://localhost:${WEB}`, serviceWorkers: 'block', trace: 'retain-on-failure' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
   webServer: [
-    { command: 'npm start', cwd: '../api', url: 'http://localhost:8787/api/health', reuseExistingServer: true, timeout: 60_000, env: { LOGIN_LIMIT_PER_MIN: '1000', RATE_LIMIT_PER_MIN: '5000' } },
-    { command: 'npm run preview', url: 'http://localhost:4173', reuseExistingServer: true, timeout: 60_000 },
+    {
+      command: 'npm start', cwd: '../api', url: `http://localhost:${API}/api/health`, reuseExistingServer: false, timeout: 60_000,
+      env: { API_PORT: String(API), DB_PORT: process.env.TEST_DB_PORT ?? '14331', APP_TODAY: '2026-12-07', AI_PROVIDER: 'rules', LOGIN_LIMIT_PER_MIN: '1000', RATE_LIMIT_PER_MIN: '20000', CORS_ORIGINS: `http://localhost:${WEB}` },
+    },
+    { command: `npx vite preview --port ${WEB} --strictPort`, url: `http://localhost:${WEB}`, reuseExistingServer: false, timeout: 60_000, env: { VITE_API_PROXY: `http://localhost:${API}` } },
   ],
 });

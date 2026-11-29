@@ -1,88 +1,113 @@
+/** Explorador analítico: solo permite cruces válidos según la matriz medidas × dimensiones; usa drill-across para dividir entre medidas de otro hecho. */
 import { z } from 'zod';
-import { query, martPool, type Params } from './db.js';
-import { dimConds, filtersSchema, where } from './filters.js';
-import { applyK } from './kanon.js';
+import { config } from '../config.js';
+import { martPool, query, showSql, type Params } from './db.js';
+import { httpErr } from './errors.js';
+import { baseConds, filtersSchema, where } from './filters.js';
+import { hidden } from './kanon.js';
+import { defaults } from './kpi.js';
+import { CLOSED_WEEK, COUNT_MEASURES, DIMENSIONS, FACTS, fromFact, MEASURES, validFor, type DimName, type Fact, type Measure } from './model.js';
 
-type Fact = 'bienestar' | 'interaccion' | 'actividad';
-
-export const MEASURES: Record<string, { fact: Fact; table: string; expr: string; label: string }> = {
-  PuntajeSWLS: { fact: 'bienestar', table: 'Hecho_Bienestar', expr: 'AVG(CAST(h.PuntajeSWLS AS FLOAT))', label: 'Puntaje SWLS (promedio)' },
-  HorasSignificativas: { fact: 'interaccion', table: 'Hecho_Interaccion', expr: 'SUM(h.HorasSignificativas) / NULLIF(COUNT(DISTINCT h.KeyEstudiante), 0) / NULLIF(COUNT(DISTINCT dt.InicioSemana), 0)', label: 'Horas significativas por estudiante y semana' },
-  ValoracionInteraccion: { fact: 'interaccion', table: 'Hecho_Interaccion', expr: 'AVG(h.ValoracionInteraccion)', label: 'Valoración de interacción (promedio)' },
-  MinutosActividad: { fact: 'actividad', table: 'Hecho_Actividad', expr: 'SUM(CAST(h.MinutosActividad AS FLOAT)) / NULLIF(COUNT(DISTINCT h.KeyEstudiante), 0) / NULLIF(COUNT(DISTINCT dt.InicioSemana), 0)', label: 'Minutos de actividad por estudiante y semana' },
-  DiasActividad: { fact: 'actividad', table: 'Hecho_Actividad', expr: 'COUNT(DISTINCT CONCAT(h.KeyEstudiante, N\'-\', h.KeyTiempo)) * 1.0 / NULLIF(COUNT(DISTINCT h.KeyEstudiante), 0) / NULLIF(COUNT(DISTINCT dt.InicioSemana), 0)', label: 'Días con actividad por estudiante y semana' },
-};
-
-const ALL: Fact[] = ['bienestar', 'interaccion', 'actividad'];
-export const DIMS: Record<string, { expr: string; facts: Fact[]; time?: boolean; label: string }> = {
-  Facultad: { expr: 'dp.Facultad', facts: ALL, label: 'Facultad' },
-  Escuela: { expr: 'dp.Escuela', facts: ALL, label: 'Escuela' },
-  RangoEdad: { expr: 'de.RangoEdad', facts: ALL, label: 'Rango de edad' },
-  Sexo: { expr: 'de.Sexo', facts: ALL, label: 'Sexo' },
-  CicloEstudios: { expr: 'de.CicloEstudios', facts: ALL, label: 'Ciclo de estudios' },
-  RangoIngreso: { expr: 'de.RangoIngreso', facts: ALL, label: 'Rango de ingreso' },
-  Anual: { expr: 'dt.Anual', facts: ALL, time: true, label: 'Año' },
-  Mes: { expr: 'dt.Mes', facts: ALL, time: true, label: 'Mes' },
-  Semana: { expr: 'CONVERT(varchar(10), dt.InicioSemana, 23)', facts: ALL, time: true, label: 'Semana' },
-  Dia: { expr: 'CONVERT(varchar(10), dt.idfecha, 23)', facts: ALL, time: true, label: 'Día' },
-  OlaMedicion: { expr: 'dt.OlaMedicion', facts: ['bienestar'], label: 'Ola de medición' },
-  PeriodoAcademico: { expr: 'dt.PeriodoAcademico', facts: ALL, label: 'Periodo académico' },
-  TipoVinculo: { expr: 'di.TipoVinculo', facts: ['interaccion'], label: 'Tipo de vínculo' },
-  Modalidad: { expr: 'di.Modalidad', facts: ['interaccion'], label: 'Modalidad' },
-  TipoActividad: { expr: 'da.TipoActividad', facts: ['actividad'], label: 'Tipo de actividad' },
-  Intensidad: { expr: 'da.Intensidad', facts: ['actividad'], label: 'Intensidad' },
-  Actividad: { expr: 'da.Actividad', facts: ['actividad'], label: 'Actividad' },
-};
-
-export const HIERARCHIES = [
-  { name: 'Programa', levels: ['Facultad', 'Escuela'] },
-  { name: 'Tiempo', levels: ['Anual', 'Mes', 'Semana', 'Dia'] },
-];
-
-const dimName = z.string().refine((d) => d in DIMS, 'dimensión desconocida');
+const dim = z.enum(Object.keys(DIMENSIONS) as [DimName, ...DimName[]]);
 export const exploreSchema = z.object({
-  measure: z.string().refine((m) => m in MEASURES, 'medida desconocida'),
-  rows: z.array(dimName).max(3).default([]),
-  cols: z.array(dimName).max(2).default([]),
+  measure: z.enum(Object.keys(MEASURES) as [Measure, ...Measure[]]),
+  denominator: z.enum(COUNT_MEASURES).nullish(),
+  rows: z.array(dim).max(3).default([]),
+  cols: z.array(dim).max(1).default([]),
+  slicers: z.array(z.object({ dim, values: z.array(z.union([z.string().max(250), z.number()])).min(1).max(60) })).max(8).default([]),
   filters: filtersSchema.default({}),
-  slicers: z.record(dimName, z.array(z.string().max(100)).max(30)).default({}),
-  drill: z.record(dimName, z.string().max(100)).default({}),
 });
-export type ExploreReq = z.infer<typeof exploreSchema>;
+export type ExploreRequest = z.infer<typeof exploreSchema>;
 
-export async function explore(req: ExploreReq) {
-  const m = MEASURES[req.measure];
-  const dims = [...new Set([...req.rows, ...req.cols])];
-  const bad = [...dims, ...Object.keys(req.drill), ...Object.keys(req.slicers)].filter((d) => !DIMS[d].facts.includes(m.fact));
-  if (bad.length) throw Object.assign(new Error(`Las dimensiones ${bad.join(', ')} no aplican a la medida ${req.measure}`), { status: 422 });
+export async function explore(r: ExploreRequest) {
+  const fact: Fact = MEASURES[r.measure];
+  const denFact: Fact | null = r.denominator ? MEASURES[r.denominator] : null;
+  const dims = [...r.rows, ...r.cols];
+  if (new Set(dims).size !== dims.length) throw httpErr(422, 'Hay una dimensión repetida');
+  const invalid = [...dims, ...r.slicers.map((s) => s.dim)].filter((d) => !validFor(d, fact));
+  if (invalid.length) {
+    throw httpErr(422, `Cruce no válido: ${r.measure} no puede analizarse por ${[...new Set(invalid)].join(', ')} (matriz de medidas × dimensiones del informe).`);
+  }
+  const f = await defaults(r.filters);
+  const drillAcross = denFact !== null && denFact !== fact;
+  const warnings: string[] = [];
 
   const p: Params = {};
-  const conds = dimConds(req.filters, p);
-  if (req.filters.ola) {
-    if (m.fact === 'bienestar') { conds.push('dt.OlaMedicion = @ola'); p.ola = String(req.filters.ola); }
-    else { conds.push('so.Ola = @ola'); p.ola = req.filters.ola; }
+  let np = 0;
+  /** Condiciones para un hecho: los filtros de dimensiones que no le aplican se omiten (solo ocurre en el denominador). */
+  const condsFor = (ft: Fact) => {
+    const c = baseConds(f, p);
+    if (f.ola) { c.push(`${FACTS[ft].ola} = @ola`); p.ola = f.ola; }
+    for (const s of r.slicers) {
+      if (!validFor(s.dim, ft)) continue;
+      const names = s.values.map((v) => { const k = `s${np++}`; p[k] = String(v); return `@${k}`; });
+      c.push(`CAST(${DIMENSIONS[s.dim].expr(ft)} AS NVARCHAR(250)) IN (${names.join(', ')})`);
+    }
+    return c;
+  };
+  const common = dims.filter((d) => !denFact || validFor(d, denFact));
+  if (drillAcross) {
+    const only = dims.filter((d) => !common.includes(d));
+    warnings.push(`Drill-across: ${r.measure} y ${r.denominator} son de hechos distintos; se cruzan por las dimensiones comunes${only.length ? ` (${only.join(', ')} solo desagrega el numerador)` : ''}.`);
   }
-  let i = 0;
-  for (const [d, v] of Object.entries(req.drill)) { conds.push(`${DIMS[d].expr} = @d${i}`); p[`d${i++}`] = v; }
-  for (const [d, vs] of Object.entries(req.slicers)) {
-    if (!vs.length) continue;
-    const names = vs.map((v) => { const n = `s${i++}`; p[n] = v; return '@' + n; });
-    conds.push(`${DIMS[d].expr} IN (${names.join(', ')})`);
+  const alias = (d: DimName) => `d${dims.indexOf(d)}`;
+  const selDims = (ft: Fact, list: DimName[]) => list.map((d) => `${alias(d)} = ${DIMENSIONS[d].expr(ft)}`);
+  const orderDims = dims.map((d) => { const o = DIMENSIONS[d].order; return o ? `o${dims.indexOf(d)} = MIN(${o})` : null; }).filter(Boolean) as string[];
+  const group = (ft: Fact, list: DimName[]) => (list.length ? `GROUP BY ${list.map((d) => DIMENSIONS[d].expr(ft)).join(', ')}` : '');
+  const numConds = condsFor(fact);
+  if (r.denominator === 'NroRegistrosSemana' && (fact === 'interaccion' || fact === 'actividad')) numConds.push(CLOSED_WEEK);
+
+  let sql: string;
+  if (!drillAcross) {
+    const value = r.denominator
+      ? `CAST(SUM(h.${r.measure}) * 1.0 / NULLIF(SUM(h.${r.denominator}), 0) AS DECIMAL(12,2))`
+      : `SUM(h.${r.measure})`;
+    sql = `SELECT TOP 2000 ${[...selDims(fact, dims), ...orderDims, `valor = ${value}`, 'n = COUNT(DISTINCT h.KeyEstudiante)'].join(',\n  ')}
+FROM ${fromFact(fact)}
+${where(numConds)}
+${group(fact, dims)}`;
+  } else {
+    const on = common.map((d) => `den.${alias(d)} = num.${alias(d)}`).join(' AND ');
+    sql = `WITH num AS (
+  SELECT ${[...selDims(fact, dims), ...orderDims, `total = SUM(h.${r.measure})`].join(', ')}
+  FROM ${fromFact(fact)}
+  ${where(numConds)}
+  ${group(fact, dims)}
+), den AS (
+  SELECT ${[...selDims(denFact!, common), `total = SUM(h.${r.denominator})`, 'n = COUNT(DISTINCT h.KeyEstudiante)'].join(', ')}
+  FROM ${fromFact(denFact!)}
+  ${where(condsFor(denFact!))}
+  ${group(denFact!, common)}
+)
+SELECT TOP 2000 ${['num.*', 'valor = CAST(num.total * 1.0 / NULLIF(den.total, 0) AS DECIMAL(12,2))', 'den.n'].join(', ')}
+FROM num ${on ? `JOIN den ON ${on}` : 'CROSS JOIN den'}`;
   }
-  const needsDi = dims.concat(Object.keys(req.drill), Object.keys(req.slicers)).some((d) => ['TipoVinculo', 'Modalidad'].includes(d));
-  const needsDa = dims.concat(Object.keys(req.drill), Object.keys(req.slicers)).some((d) => ['TipoActividad', 'Intensidad', 'Actividad'].includes(d));
-  const timeDims = dims.some((d) => DIMS[d].time);
-  const select = dims.map((d) => `${DIMS[d].expr} AS [${d}]`).join(',\n  ');
-  const gb = dims.map((d) => DIMS[d].expr);
-  const sql = `-- Explorador: ${m.label}
-SELECT TOP (2000)${select ? '\n  ' + select + ',' : ''}
-  ${m.expr} AS valor,
-  COUNT(DISTINCT h.KeyEstudiante) AS n
-FROM ${m.table} h
-JOIN DimEstudiante de ON de.KeyEstudiante = h.KeyEstudiante
-JOIN DimProgramaAcademico dp ON dp.KeyPrograma = h.KeyPrograma
-JOIN DimTiempo dt ON dt.KeyTiempo = h.KeyTiempo${req.filters.ola && m.fact !== 'bienestar' ? '\nJOIN v_semana_ola so ON so.InicioSemana = dt.InicioSemana' : ''}${needsDi ? '\nJOIN DimInteraccionSocial di ON di.KeyInteraccion = h.KeyInteraccion' : ''}${needsDa ? '\nJOIN DimActividad da ON da.KeyActividad = h.KeyActividad' : ''}
-${where(conds)}${gb.length ? '\nGROUP BY ' + gb.join(', ') : ''}${gb.length ? '\nORDER BY ' + (timeDims ? 'MIN(dt.idfecha), ' : '') + gb.join(', ') : ''}`;
-  const r = await query(martPool, sql, p);
-  return { measure: req.measure, label: m.label, dims, rows: applyK(r.rows.map((x) => ({ ...x, valor: x.valor === null ? null : Number(x.valor) })), req.filters.k), sql: r.sql, ms: r.ms, k: req.filters.k };
+  const raw = await query<any>(martPool, sql, p);
+  const rows = raw
+    .sort((a, b) => {
+      for (let i = 0; i < dims.length; i++) {
+        const x = a[`o${i}`] ?? a[`d${i}`], y = b[`o${i}`] ?? b[`d${i}`];
+        const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es');
+        if (d) return d;
+      }
+      return 0;
+    })
+    .filter((x) => x.n > 0)
+    .map((x) => ({
+      keys: dims.map((_, i) => x[`d${i}`] as string | number | null),
+      valor: hidden(x.n, config.k) ? null : (x.valor as number | null),
+      sup: hidden(x.n, config.k) || undefined,
+      n: x.n as number,
+    }));
+  return { measure: r.measure, denominator: r.denominator ?? null, dims, rows, warnings, periodo: f.periodo, sql: showSql(sql, p) };
+}
+
+/** Valores posibles de una dimensión (segmentadores). */
+export async function dimensionValues(name: string) {
+  const d = dim.parse(name);
+  const def = DIMENSIONS[d];
+  const facts = (def.facts === 'all' ? ['bienestar', 'habito'] : def.facts) as Fact[];
+  const sql = facts.map((ft) => `SELECT v = CAST(${def.expr(ft)} AS NVARCHAR(250)), o = ${def.order ? `CAST(${def.order} AS INT)` : '0'} FROM ${fromFact(ft)}`).join('\nUNION\n');
+  const rows = await query<{ v: string | null; o: number }>(martPool, sql);
+  return rows.filter((x) => x.v !== null).sort((a, b) => a.o - b.o || a.v!.localeCompare(b.v!, 'es', { numeric: true })).map((x) => x.v!);
 }

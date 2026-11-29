@@ -1,59 +1,34 @@
 import { create } from 'zustand';
+import { api, ApiError } from './api';
 
-export type Rol = 'estudiante' | 'bienestar';
-export interface User {
-  username: string;
-  rol: Rol;
-  cod_estudiante: number | null;
-  /** Sesión de demostración sin API (solo datos de ejemplo guardados). */
-  demo?: boolean;
-}
+export type Rol = 'ESTUDIANTE' | 'BIENESTAR' | 'ADMIN';
+export interface User { correo: string; rol: Rol; cod_estudiante: number | null }
 
-interface AuthState {
-  user: User | null;
-  ready: boolean;
-  setUser: (u: User | null) => void;
-}
+interface AuthState { user: User | null; ready: boolean; setUser: (u: User | null) => void }
 export const useAuth = create<AuthState>((set) => ({ user: null, ready: false, setUser: (user) => set({ user, ready: true }) }));
 
-/** Páginas permitidas por rol (la API también lo impone). */
+const STAFF = ['/', '/reportes', '/explorador', '/seguimientos', '/recomendaciones', '/drivers', '/etl', '/configuracion', '/sql', '/evidencia', '/ajustes'];
+/** Páginas permitidas por rol (la API también lo impone). ADMIN es el modo docente: sin datos individuales. */
 export const ACCESS: Record<Rol, string[]> = {
-  bienestar: ['/', '/reportes', '/explorador', '/drivers', '/coach', '/etl', '/ajustes'],
-  estudiante: ['/mi-bienestar', '/ajustes'],
+  BIENESTAR: STAFF,
+  ADMIN: STAFF.filter((p) => p !== '/seguimientos'),
+  ESTUDIANTE: ['/mi', '/mi/encuesta', '/mi/registro', '/mi/recomendaciones', '/mi/seguimiento', '/ajustes'],
 };
-export const homeOf = (r: Rol) => (r === 'estudiante' ? '/mi-bienestar' : '/');
-export const canOpen = (r: Rol, path: string) => ACCESS[r].some((p) => (p === '/' ? path === '/' : path === p || path.startsWith(p + '/')));
+export const homeOf = (r: Rol) => (r === 'ESTUDIANTE' ? '/mi' : '/');
+export const canOpen = (r: Rol, path: string) => ACCESS[r].includes(path.replace(/(.)\/$/, '$1'));
 
-async function call(path: string, init?: RequestInit) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
-  const body = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
-  return { res, body };
-}
-
-/** Consulta la sesión al iniciar. Si no hay conexión con la API, entra en modo demostración (datos guardados). */
 export async function loadSession() {
-  try {
-    const { res, body } = await call('/api/auth/me');
-    if (res.ok) return useAuth.getState().setUser(body as User);
-    if (res.status >= 500) throw new Error('server');
-    useAuth.getState().setUser(null);
-  } catch {
-    useAuth.getState().setUser({ username: 'demo', rol: 'bienestar', cod_estudiante: null, demo: true });
-  }
+  try { useAuth.getState().setUser(await api<User>('/api/auth/me')); } catch { useAuth.getState().setUser(null); }
 }
-
-export async function login(username: string, password: string): Promise<string | null> {
+export async function login(correo: string, rol: Rol): Promise<string | null> {
   try {
-    const { res, body } = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
-    if (!res.ok) return (body?.error as string) ?? 'No se pudo iniciar sesión';
-    useAuth.getState().setUser(body as User);
+    useAuth.getState().setUser(await api<User>('/api/auth/login', { method: 'POST', body: { correo, rol } }));
     return null;
-  } catch {
-    return 'offline';
+  } catch (e) {
+    return e instanceof ApiError ? e.message : String(e);
   }
 }
-
 export async function logout() {
-  try { await call('/api/auth/logout', { method: 'POST', body: '{}' }); } catch { /* sin conexión */ }
+  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch { /* sin conexión */ }
   useAuth.getState().setUser(null);
 }

@@ -1,41 +1,55 @@
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
-import { BIENESTAR, loginApi, loginStudentWithPendingWave, prepare } from './helpers';
+/** Capturas a 1440 px y 390 px, en claro y oscuro, en docs/capturas/. Además comprueba que no haya desbordes ni errores. */
+import { expect, test } from '@playwright/test';
+import { BIENESTAR, login, prepare, student } from './helpers';
 
-const OUT = resolve(process.cwd(), '../docs/capturas');
-mkdirSync(OUT, { recursive: true });
-
-type Who = 'bienestar' | 'estudiante' | 'anon';
-const PAGES: { name: string; url: string; who: Who; ready: (p: Page) => Promise<void> }[] = [
-  { name: '00-login', url: '/login', who: 'anon', ready: async (p) => { await expect(p.getByRole('button', { name: 'Ingresar' })).toBeVisible(); } },
-  { name: '01-resumen', url: '/', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('heading', { name: /KPI-04/ })).toBeVisible(); await expect(p.getByRole('img', { name: /mapa de calor|Heat map/i }).first()).toBeVisible(); } },
-  { name: '02-reporte-r1', url: '/reportes?r=1', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('table').first()).toBeVisible(); } },
-  { name: '03-reporte-r4', url: '/reportes?r=4', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('table').first()).toBeVisible(); } },
-  { name: '04-reporte-r6', url: '/reportes?r=6', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('table').first()).toBeVisible(); } },
-  { name: '05-explorador', url: '/explorador', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('img', { name: /Puntaje SWLS/ }).first()).toBeVisible(); } },
-  { name: '06-drivers', url: '/drivers', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('img', { name: /Matriz|matrix/i }).first()).toBeVisible(); } },
-  { name: '07-mi-bienestar', url: '/mi-bienestar', who: 'estudiante', ready: async (p) => { await expect(p.getByRole('img', { name: /perfil|profile/i }).first()).toBeVisible(); } },
-  { name: '08-coach', url: '/coach', who: 'bienestar', ready: async (p) => { await expect(p.getByText('Regular').first()).toBeVisible(); await p.getByRole('button', { name: /Interpretar|Interpret/ }).click(); await expect(p.getByText(/Fuente|Source/)).toBeVisible(); } },
-  { name: '09-etl', url: '/etl', who: 'bienestar', ready: async (p) => { await expect(p.getByText(/DQ-01/)).toBeVisible(); await expect(p.getByRole('img', { name: /Linaje|Lineage/ }).first()).toBeVisible(); } },
-  { name: '11-menu-perfil', url: '/', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('heading', { name: /KPI-04/ })).toBeVisible(); await p.getByTestId('user-menu').getByRole('button').click(); await expect(p.getByRole('menuitem', { name: 'Cerrar sesión' })).toBeVisible(); } },
-  { name: '10-ajustes', url: '/ajustes', who: 'bienestar', ready: async (p) => { await expect(p.getByRole('heading', { name: /Ajustes|Settings/ }).first()).toBeVisible(); } },
+const PAGES: [string, string, readonly [string, string] | null][] = [
+  ['00-ingreso', '/login', null],
+  ['01-resumen', '/', BIENESTAR],
+  ['02-reporte-r1', '/reportes?r=1', BIENESTAR],
+  ['03-reporte-r3', '/reportes?r=3', BIENESTAR],
+  ['04-reporte-r6', '/reportes?r=6', BIENESTAR],
+  ['05-reporte-r8', '/reportes?r=8', BIENESTAR],
+  ['06-explorador', '/explorador', BIENESTAR],
+  ['07-seguimientos', '/seguimientos', BIENESTAR],
+  ['08-recomendaciones', '/recomendaciones', BIENESTAR],
+  ['09-drivers', '/drivers', BIENESTAR],
+  ['10-etl', '/etl', BIENESTAR],
+  ['11-configuracion', '/configuracion', BIENESTAR],
+  ['12-laboratorio-sql', '/sql', BIENESTAR],
+  ['13-evidencia', '/evidencia', BIENESTAR],
+  ['14-mis-resultados', '/mi', student(1001)],
+  ['15-encuesta', '/mi/encuesta', student(1001)],
+  ['16-registro', '/mi/registro', student(1001)],
+  ['17-mis-recomendaciones', '/mi/recomendaciones', student(1001)],
+  ['18-mi-seguimiento', '/mi/seguimiento', student(1001)],
+  ['19-consentimiento', '/mi', student(1359)],
 ];
 
 for (const theme of ['light', 'dark'] as const) {
-  test.describe(`capturas ${theme}`, () => {
-    for (const pg of PAGES) {
-      test(`${pg.name}`, async ({ page }, info) => {
+  for (const [device, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', { width: 390, height: 844 }]] as const) {
+    test(`capturas ${device} ${theme}`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      const problems: string[] = [];
+      for (const [name, path, user] of PAGES) {
+        const context = await browser.newContext({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block', isMobile: device === 'mobile', hasTouch: device === 'mobile' });
+        const page = await context.newPage();
+        page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
         await prepare(page, theme);
-        if (pg.who === 'bienestar') await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-        if (pg.who === 'estudiante') await loginStudentWithPendingWave(page);
-        await page.goto(pg.url);
-        await pg.ready(page);
-        await page.waitForTimeout(900);
-        await page.screenshot({ path: resolve(OUT, `${pg.name}-${info.project.name}-${theme}.png`), fullPage: true });
-        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        expect(over, 'desborde horizontal de la página').toBeLessThanOrEqual(1);
-      });
-    }
-  });
+        if (user) await login(page, user);
+        await page.goto(path);
+        await page.waitForLoadState('networkidle');
+        await expect(page.locator('.skeleton')).toHaveCount(0);
+        // recorre la página para que se dibujen los gráficos que aparecen al desplazarse
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        for (let y = 0; y < height; y += viewport.height / 2) { await page.evaluate((top) => window.scrollTo(0, top), y); await page.waitForTimeout(60); }
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForTimeout(500);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (overflow > 1) problems.push(`${name}: desborde horizontal de ${overflow}px`);
+        await page.screenshot({ path: `../docs/capturas/${name}-${device}-${theme}.png`, fullPage: true });
+        await context.close();
+      }
+      expect(problems).toEqual([]);
+    });
+  }
 }

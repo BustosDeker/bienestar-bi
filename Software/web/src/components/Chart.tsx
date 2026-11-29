@@ -38,6 +38,9 @@ export interface AltTable {
   rows: (string | number | null)[][];
 }
 
+/** Deja que el contenido se pinte antes de cargar y dibujar los gráficos. */
+const idle = (f: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 600 }) : window.setTimeout(f, 60));
+
 interface Props {
   option: Record<string, unknown>;
   height?: number;
@@ -61,14 +64,17 @@ export default function Chart({ option, height = 280, label, table, onClick, cla
   useEffect(() => {
     let ro: ResizeObserver | undefined;
     let dead = false;
-    import('../lib/echartsCore').then(({ echarts }) => {
+    const start = () => import('../lib/echartsCore').then(({ echarts }) => {
       if (dead || !el.current) return;
       inst.current = echarts.init(el.current, undefined, { renderer: 'canvas' });
       ro = new ResizeObserver(() => inst.current?.resize());
       ro.observe(el.current);
       setReady(true);
     });
-    return () => { dead = true; ro?.disconnect(); inst.current?.dispose(); inst.current = null; };
+    // el gráfico se dibuja cuando está por entrar en pantalla (menos trabajo en móvil)
+    const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) { io.disconnect(); idle(start); } }, { rootMargin: '120px' });
+    io.observe(el.current!);
+    return () => { dead = true; io.disconnect(); ro?.disconnect(); inst.current?.dispose(); inst.current = null; };
   }, []);
   useEffect(() => { inst.current?.setOption(full as any, true); }, [full, ready]);
   useEffect(() => {

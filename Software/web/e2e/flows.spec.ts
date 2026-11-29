@@ -1,187 +1,203 @@
-import { expect, test } from '@playwright/test';
-import { BIENESTAR, loginApi, loginStudentWithPendingWave, prepare } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { BIENESTAR, DOCENTE, login, prepare, student } from './helpers';
 
-test.beforeEach(async ({ page }) => { await prepare(page); });
-
-test('sin sesión se redirige al ingreso; credenciales incorrectas muestran error', async ({ page }) => {
-  await page.goto('/reportes');
-  await expect(page).toHaveURL(/\/login$/);
-  await page.getByLabel('Usuario').fill('bienestar');
-  await page.getByLabel('Contraseña', { exact: true }).fill('incorrecta');
-  await page.getByRole('button', { name: 'Ingresar' }).click();
-  await expect(page.getByRole('alert')).toContainText(/incorrectos/);
-  await expect(page).toHaveURL(/\/login$/);
+const errors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  errors.length = 0;
+  page.on('pageerror', (e) => errors.push(e.message));
+  await prepare(page);
 });
+test.afterEach(() => expect(errors, 'errores de JavaScript en la página').toEqual([]));
 
-test('Bienestar inicia sesión, ve solo sus módulos y puede cerrar sesión', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('Usuario').fill(BIENESTAR.user);
-  await page.getByLabel('Contraseña', { exact: true }).fill(BIENESTAR.pass);
-  await page.getByRole('button', { name: 'Ingresar' }).click();
-  await expect(page.getByRole('heading', { name: 'Resumen ejecutivo' })).toBeVisible();
-  const nav = page.getByRole('navigation', { name: 'Navegación principal' });
-  for (const n of ['Resumen', 'Reportes', 'Explorador', 'Drivers', 'Coach de IA', 'ETL y calidad']) await expect(nav.getByRole('link', { name: n })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Ajustes' })).toHaveCount(0);   // Ajustes vive en el menú del perfil
-  await expect(nav.getByRole('link', { name: 'Mi bienestar' })).toHaveCount(0);
-  await page.goto('/mi-bienestar');
-  await expect(page.getByRole('heading', { name: 'Resumen ejecutivo' })).toBeVisible(); // redirigido a su inicio
-  await page.getByTestId('user-menu').getByRole('button').click();
-  await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
-  await expect(page).toHaveURL(/\/login$/);
+const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+test('ingreso por correo y rol desde la pantalla', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/login/);
+  await page.getByRole('radio', { name: 'Estudiante' }).click();
+  await page.getByRole('button', { name: 'Ingresar' }).click();
+  await expect(page).toHaveURL(/\/mi$/);
 });
 
-test('el estudiante solo ve Mi bienestar (y Ajustes desde su menú)', async ({ page }) => {
-  const cod = await loginStudentWithPendingWave(page);
-  expect(cod).not.toBeNull();
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/mi-bienestar$/);
-  const nav = page.getByRole('navigation', { name: 'Navegación principal' });
-  await expect(nav.getByRole('link')).toHaveCount(1);
-  await page.getByTestId('user-menu').getByRole('button').click();
-  await expect(page.getByRole('menuitem', { name: 'Ajustes' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Cerrar sesión' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(nav.getByRole('link', { name: 'Mi bienestar' })).toBeVisible();
-  await expect(page.getByLabel('Facultad')).toHaveCount(0);   // sin filtros de gestión
-  await page.goto('/reportes');
-  await expect(page).toHaveURL(/\/mi-bienestar$/);
-  expect((await page.request.get('/api/reports/1')).status()).toBe(403);
-  expect((await page.request.post('/api/etl/run', { data: {} })).status()).toBe(403);
-});
-
-test('Bienestar no puede ver datos individuales por la API', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  expect((await page.request.get('/api/me')).status()).toBe(403);
-  expect((await page.request.post('/api/log/survey', { data: { respuestas: [4, 4, 4, 4, 4] } })).status()).toBe(403);
-});
-
-test('registrar una encuesta SWLS (asistente de 5 pasos) como estudiante', async ({ page }) => {
-  const cod = await loginStudentWithPendingWave(page);
-  test.skip(!cod, 'Los 12 estudiantes de demostración ya respondieron todas las olas (reinicia con docker compose down -v)');
-  await page.goto('/mi-bienestar');
-  await page.getByRole('tab', { name: 'Encuesta SWLS' }).click();
-  await expect(page.getByText('Pregunta 1 de 5')).toBeVisible();
-  for (let i = 0; i < 5; i++) {
-    await page.getByRole('slider').focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(page.getByText(`Pregunta ${i + 1} de 5`)).toBeVisible();
-    if (i < 4) await page.getByRole('button', { name: 'Siguiente' }).click();
+test('consentimiento en el primer ingreso y encuesta de 25 respuestas', async ({ page }) => {
+  await login(page, student(1360));
+  await page.goto('/mi/encuesta');
+  await expect(page.getByRole('heading', { name: 'Consentimiento informado' })).toBeVisible();
+  const go = page.getByRole('button', { name: 'Continuar' });
+  await expect(go).toBeDisabled();
+  await page.getByLabel('He leído el texto y acepto participar.').check();
+  await page.getByLabel(/Autorizo que el equipo de bienestar/).check();
+  await go.click();
+  await expect(page.getByText('0 / 25')).toBeVisible();
+  await page.getByRole('button', { name: 'Siguiente' }).click(); // no avanza si faltan respuestas
+  await expect(page.getByRole('alert')).toContainText('Responde todas');
+  for (const [n, value] of [[5, 2], [12, 3], [8, 2]] as const) {
+    const items = page.locator('fieldset[id^="item-"]');
+    await expect(items).toHaveCount(n);
+    for (let i = 0; i < n; i++) await items.nth(i).locator(`label:has(input[value="${value}"])`).click();
+    if (n !== 8) await page.getByRole('button', { name: 'Siguiente' }).click();
   }
-  await page.getByRole('button', { name: /Enviar encuesta/ }).click();
-  await expect(page.getByText(/Encuesta registrada: \d+\/35/)).toBeVisible();
+  await expect(page.getByTestId('survey-count')).toHaveText('25 / 25');
+  await page.getByRole('button', { name: 'Enviar encuesta' }).click();
+  await expect(page.getByTestId('survey-status')).toContainText('Ya respondiste la medición 3');
+  await page.getByRole('link', { name: 'Ver mis resultados' }).click();
+  await expect(page.getByTestId('support')).toBeVisible(); // SWLS 10: alerta
+  await expect(page.locator('[data-stat="Satisfacción"]')).toContainText('10');
+  await expect(page.locator('[data-stat="Dominios suficientes"]')).toContainText('/ 3');
 });
 
-test('ejecutar el ETL desde la app y ver los pasos', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
+test('registrar interacción y actividad y cerrar la semana', async ({ page }) => {
+  await login(page, student(1002));
+  await page.goto('/mi/registro');
+  await page.getByRole('tab', { name: 'Interacción' }).click();
+  await page.getByLabel('¿Cuándo ocurrió la interacción?').fill('2026-12-02');
+  await page.getByLabel(/¿Cuántas horas duró\?/).fill('2');
+  await page.locator('label:has(input[name="valoracion"][aria-label="5"])').click();
+  await page.getByRole('button', { name: 'Guardar interacción' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Interacción registrada' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Actividad' }).click();
+  await page.getByLabel('¿Cuándo realizaste la actividad?').fill('2026-12-03');
+  await page.getByRole('button', { name: 'Guardar actividad' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Actividad registrada' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Cierre' }).click();
+  const week = page.locator('[data-week="2026-11-30"]');
+  await week.getByRole('button', { name: 'Cerrar semana' }).click();
+  await page.getByRole('button', { name: 'Sí, cerrar' }).click();
+  await expect(week).toContainText('Cerrada');
+});
+
+test('recomendación pedida y marcada como aplicada; retirar el consentimiento', async ({ page }) => {
+  await login(page, student(1001));
+  await page.goto('/mi/recomendaciones');
+  await page.getByRole('button', { name: 'Pedir nuevas recomendaciones' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Recomendaciones nuevas' })).toBeVisible();
+  await expect(page.locator('[data-rec]').first()).toBeVisible();
+  await page.waitForLoadState('networkidle'); // espera a que la lista incluya las nuevas
+  const id = await page.locator('[data-rec]').first().getAttribute('data-rec');
+  await page.locator(`[data-rec="${id}"]`).getByRole('button', { name: 'La apliqué' }).click();
+  await expect(page.locator(`[data-rec="${id}"]`)).toHaveCount(0); // sale de pendientes
+  await page.getByRole('radio', { name: 'Todas' }).click();
+  await expect(page.locator(`[data-rec="${id}"]`).getByTestId('rec-state')).toHaveText('Aplicada');
+  await page.goto('/mi/seguimiento');
+  await page.getByRole('button', { name: 'Retirar autorización' }).click();
+  await expect(page.getByTestId('consent-panel')).toContainText('No autorizas');
+  await page.getByRole('button', { name: 'Autorizar el seguimiento' }).click();
+  await expect(page.getByTestId('consent-panel')).toContainText('Autorizas que');
+});
+
+test('el estudiante no puede abrir el panel de Bienestar', async ({ page }) => {
+  await login(page, student(1001));
+  for (const p of ['/', '/reportes', '/sql', '/seguimientos']) {
+    await page.goto(p);
+    await expect(page).toHaveURL(/\/mi$/);
+  }
+});
+
+test('ejecutar el ETL y ver la auditoría', async ({ page }) => {
+  await login(page, BIENESTAR);
   await page.goto('/etl');
   await page.getByRole('button', { name: 'Ejecutar ETL' }).click();
-  await expect(page.getByText('ETL completado')).toBeVisible();
-  const table = page.getByRole('table').first();
-  await expect(table).toContainText('Dimensiones');
-  await expect(table).toContainText('Hechos');
-  await expect(table).toContainText('OK');
+  await expect(page.getByTestId('etl-last')).toContainText('Hechos');
+  await expect(page.getByTestId('etl-last')).toContainText('OK');
+  await expect(page.getByText('DQ-01 · Encuestas con 25 respuestas')).toBeVisible();
 });
 
-test('el resumen muestra los 4 KPI con su semáforo y sin SQL', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
+test('10 KPI con semáforo, consulta SQL y mismo valor en el laboratorio y en el reporte 6', async ({ page }) => {
+  await login(page, BIENESTAR);
   await page.goto('/');
-  for (const id of ['KPI-01', 'KPI-02', 'KPI-03', 'KPI-04']) await expect(page.getByRole('heading', { name: new RegExp(id) })).toBeVisible();
-  await expect(page.getByText(/Regular|Bueno|Malo/).first()).toBeVisible();
-  await expect(page.getByText('Ver consulta SQL')).toHaveCount(0);
+  await expect(page.locator('article[data-kpi]')).toHaveCount(10);
+  const card = page.locator('article[data-kpi="KPI-01"]');
+  await expect(card.getByText(/^\s*(Bueno|Regular|Malo)$/)).toBeVisible();
+  const value = (await card.getByTestId('kpi-value').textContent())!;
+  await card.getByRole('button', { name: /Ver consulta SQL/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('SUM(h.PuntajeSWLS)');
+  await page.getByRole('button', { name: 'Abrir en el laboratorio' }).click();
+  await page.getByRole('button', { name: 'Ejecutar' }).click();
+  await expect(page.getByTestId('sql-result')).toContainText(String(Number(value)));
+  await page.goto('/reportes?r=6');
+  await expect(page.locator('tr[data-row="total"] td[data-col="PuntajeSWLS"]')).toContainText(value);
+  await page.goto('/'); // índices de 0 a 1, nunca en porcentaje
+  await expect(page.locator('article[data-kpi="KPI-04"] [data-testid="kpi-value"]')).toHaveText(/^[01]\.\d\d$/);
 });
 
-test('el menú del perfil ahorra espacio: Ajustes y Cerrar sesión solo aparecen al abrirlo', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toHaveCount(0);
-  await expect(page.getByRole('menuitem')).toHaveCount(0);
-  await page.getByTestId('user-menu').getByRole('button').click();
-  await expect(page.getByRole('menuitem')).toHaveCount(2);
-  await page.getByRole('menuitem', { name: 'Ajustes' }).click();
-  await expect(page).toHaveURL(/\/ajustes$/);
-  await expect(page.getByRole('heading', { name: 'Ajustes' }).first()).toBeVisible();
-});
-
-test('no hay tour de bienvenida', async ({ page }) => {
-  await page.addInitScript(() => localStorage.clear());
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  await page.goto('/');
-  await page.waitForTimeout(1500);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
-test('el buscador de la barra superior permite escribir y navegar', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  await page.goto('/');
-  const search = page.getByRole('combobox', { name: 'Buscar' });
-  await expect(page.getByText('Ctrl K')).toHaveCount(0);            // sin rótulo de atajo en el campo
-  await expect(page.getByRole('navigation', { name: 'Navegación principal' }).getByText('Buscar')).toHaveCount(0); // ya no está en el menú lateral
-  await search.click();
-  await expect(page.getByRole('listbox')).toHaveCount(0);            // al enfocar no se despliega nada
-  await search.pressSequentially('repor');
-  const list = page.getByRole('listbox');
-  await expect(list.getByRole('option')).toHaveCount(1);
-  await expect(list.getByRole('option', { name: 'Reportes' })).toBeVisible();
-  await expect(page.getByText('Modo presentación')).toHaveCount(0);
-  await expect(page.getByText('Ir a', { exact: true })).toHaveCount(0);       // sin rótulos de grupo
-  await expect(page.getByText('Acciones', { exact: true })).toHaveCount(0);
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/reportes$/);
-  await page.keyboard.press('Control+k');
-  await expect(search).toBeFocused();
-});
-
-test('la barra superior no tapa los títulos', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  for (const url of ['/', '/reportes', '/drivers']) {
-    await page.goto(url);
-    const bar = await page.getByTestId('topbar').boundingBox();
-    const h1 = await page.getByRole('heading', { level: 1 }).boundingBox();
-    expect(bar && h1 && h1.y >= bar.y + bar.height - 1, `título bajo la barra en ${url}`).toBeTruthy();
-  }
-});
-
-test('cambiar idioma y tema', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Resumen ejecutivo' })).toBeVisible();
-  await page.keyboard.press('l');
-  await expect(page.getByRole('heading', { name: 'Executive summary' })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('html')).not.toHaveClass(/dark/);
-  await page.keyboard.press('t');
-  await expect(page.locator('html')).toHaveClass(/dark/);
-});
-
-test('los 7 reportes cargan con insignia de validación', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  for (let n = 1; n <= 7; n++) {
+test('los 8 reportes cargan con su consulta SQL', async ({ page }) => {
+  await login(page, BIENESTAR);
+  for (let n = 1; n <= 8; n++) {
     await page.goto(`/reportes?r=${n}`);
-    await expect(page.getByText('Validado contra el diseño del informe')).toBeVisible();
+    await expect(page.getByRole('heading', { name: new RegExp(`^Reporte ${n}:`) })).toBeVisible();
     await expect(page.getByRole('table').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Ver consulta SQL/ })).toBeVisible();
+    await noOverflow(page);
   }
 });
 
-test('explorador: segmentador y gráfico', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  await page.goto('/explorador');
-  await expect(page.getByRole('img', { name: /Puntaje SWLS/ }).first()).toBeVisible();
-  await page.getByLabel('Agregar segmentador').selectOption('Sexo');
-  await page.getByRole('button', { name: 'Mujer' }).or(page.getByRole('button', { name: 'F', exact: true })).first().click();
-  await expect(page.getByRole('img', { name: /Puntaje SWLS/ }).first()).toBeVisible();
+test('gestionar un seguimiento', async ({ page }) => {
+  await login(page, BIENESTAR);
+  await page.goto('/seguimientos');
+  await page.getByRole('combobox', { name: 'Estado' }).selectOption('ABIERTO');
+  const row = page.getByTestId('follow-row').first();
+  await expect(row.getByTestId('follow-badge')).toHaveText('Abierto');
+  await row.getByRole('button', { name: 'Gestionar' }).click();
+  await page.getByTestId('follow-state').selectOption('CERRADO');
+  await page.getByLabel(/^Observación/).fill('Contacto realizado en la prueba.');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Seguimiento actualizado' })).toBeVisible();
+  await page.getByRole('button', { name: 'Generar seguimientos' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Seguimientos nuevos' })).toBeVisible();
 });
 
-test('el botón principal no se camufla al pasar el cursor', async ({ page }) => {
-  await loginApi(page, BIENESTAR.user, BIENESTAR.pass);
-  await page.goto('/coach');
-  await expect(page.getByText('Regular').first()).toBeVisible();
-  const b = page.getByRole('button', { name: 'Interpretar indicadores' });
-  const bg = () => b.evaluate((e) => getComputedStyle(e).backgroundColor);
-  const before = await bg();
-  await b.hover();
-  await page.waitForTimeout(300);
-  expect(await bg()).toBe(before);
-  expect(before).not.toBe(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
+test('explorador: drill-down, arrastre y cruce inválido deshabilitado', async ({ page }) => {
+  await login(page, BIENESTAR);
+  await page.goto('/explorador');
+  await page.getByRole('radio', { name: 'Tabla' }).click();
+  await page.getByRole('button', { name: 'Ingeniería' }).first().click();
+  await expect(page.getByTestId('zone-rows')).toContainText('Escuela');
+  await expect(page.getByRole('cell', { name: 'Ing. Civil' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Subir de nivel' }).click();
+  await expect(page.getByTestId('zone-rows')).toContainText('Facultad');
+  await page.locator('li[draggable="true"]', { hasText: 'Rango de edad' }).dragTo(page.getByTestId('zone-rows'));
+  await expect(page.getByTestId('zone-rows')).toContainText('Rango de edad');
+  await expect(page.getByRole('button', { name: 'Tipo de vínculo → Filas' })).toBeDisabled();
+  await page.getByTestId('measure').selectOption('HorasSignificativas');
+  await expect(page.getByText('Drill-across')).toBeVisible();
+});
+
+test('configuración, drivers, recomendaciones y evidencia', async ({ page }) => {
+  await login(page, BIENESTAR);
+  await page.goto('/configuracion');
+  await page.getByRole('button', { name: 'Guardar umbrales' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Configuración guardada' })).toBeVisible();
+  await page.goto('/drivers');
+  await expect(page.getByText('Correlación no es causalidad.')).toBeVisible();
+  await page.goto('/recomendaciones');
+  await expect(page.locator('article[data-kpi="KPI-10"]')).toBeVisible();
+  await page.goto('/evidencia');
+  await expect(page.getByRole('heading', { name: 'Antecedentes (4)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Marco de referencia' })).toBeVisible();
+});
+
+test('modo docente: sin seguimientos ni cambios de reglas', async ({ page }) => {
+  await login(page, DOCENTE);
+  await page.goto('/seguimientos');
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/configuracion');
+  await expect(page.getByText('Modo docente: solo lectura.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guardar reglas' })).toHaveCount(0);
+});
+
+test('paleta Ctrl+K, idioma y tema', async ({ page }) => {
+  await login(page, BIENESTAR);
+  await page.goto('/');
+  await expect(page.locator('article[data-kpi]')).toHaveCount(10);
+  await page.keyboard.press('Control+k');
+  await expect(page.getByPlaceholder('Escribe una página o acción…')).toBeFocused();
+  await page.keyboard.type('Evidencia');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/evidencia/);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('option', { name: 'Switch to English' }).click();
+  await expect(page.getByRole('heading', { name: 'Evidence and methodology' })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('option', { name: 'Toggle light or dark theme' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
 });

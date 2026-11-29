@@ -1,70 +1,63 @@
-import { Eye, EyeOff, LogIn } from 'lucide-react';
+import clsx from 'clsx';
+import { GraduationCap, HeartHandshake, HeartPulse, Languages, LogIn, SunMoon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
 import { Field, useTitle } from '../components/ui';
-import { homeOf, login, useAuth } from '../lib/auth';
-import { useUI } from '../lib/store';
+import { homeOf, login, useAuth, type Rol } from '../lib/auth';
+import { isDark, useUI } from '../lib/store';
 
-const SHOW_HINT = import.meta.env.VITE_DEMO_HINT !== 'false';
+const ROLES: { rol: Rol; correo: string; icon: typeof HeartPulse }[] = [
+  { rol: 'ESTUDIANTE', correo: 'estudiante1001@demo.edu', icon: HeartPulse },
+  { rol: 'BIENESTAR', correo: 'bienestar@demo.edu', icon: HeartHandshake },
+  { rol: 'ADMIN', correo: 'docente@demo.edu', icon: GraduationCap },
+];
 
+/** Ingreso de demostración: correo de USUARIO y selector de rol. */
 export default function Login() {
   const { t } = useTranslation();
   useTitle(t('login.title'));
   const user = useAuth((s) => s.user);
-  const lang = useUI((s) => s.lang);
-  const set = useUI((s) => s.set);
-  const [u, setU] = useState('');
-  const [p, setP] = useState('');
-  const [show, setShow] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const { set, theme, lang } = useUI();
+  const [rol, setRol] = useState<Rol>('BIENESTAR');
+  const [correo, setCorreo] = useState('bienestar@demo.edu');
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={homeOf(user.rol)} replace />;
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true); setErr(null);
-    const r = await login(u.trim(), p);
+    setBusy(true); setError(null);
+    const err = await login(correo, rol);
     setBusy(false);
-    if (r) setErr(r === 'offline' ? t('error.offline') : r);
+    if (err) setError(err === 'offline' ? t('error.offline') : err);
   };
-
   return (
-    <div className="flex min-h-full items-center justify-center bg-bg px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <img src="/icon.svg" alt="" className="h-12 w-12 rounded-xl" />
-          <h1 className="text-title">{t('login.title')}</h1>
-          <p className="text-body text-muted">{t('login.subtitle')}</p>
-        </div>
-        <form onSubmit={submit} className="card space-y-4" aria-describedby={err ? 'login-err' : undefined}>
-          <Field label={t('login.user')}>
-            <input className="input" autoComplete="username" autoFocus value={u} onChange={(e) => setU(e.target.value)} required aria-invalid={!!err} />
-          </Field>
-          <Field label={t('login.password')}>
-            <div className="relative">
-              <input className="input !pr-11" type={show ? 'text' : 'password'} autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} required aria-invalid={!!err} />
-              <button type="button" className="absolute right-0 top-0 inline-flex h-full w-11 items-center justify-center text-muted hover:text-fg" onClick={() => setShow((x) => !x)} aria-label={show ? t('login.hide') : t('login.show')}>
-                {show ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
-              </button>
-            </div>
-          </Field>
-          {err && <p id="login-err" role="alert" className="text-label text-bad-t">{err}</p>}
-          <button className="btn btn-primary w-full" disabled={busy || !u || !p}><LogIn size={16} strokeWidth={1.5} /> {busy ? t('login.signing') : t('login.submit')}</button>
-        </form>
-        {SHOW_HINT && (
-          <div className="mt-4 rounded-card border border-line bg-surface p-3 text-label text-muted" aria-label={t('login.demoTitle')}>
-            <p className="mb-1 font-medium text-fg">{t('login.demoTitle')}</p>
-            <ul className="space-y-0.5 tnum">
-              <li><b className="text-fg">{t('login.roleBienestar')}:</b> <button type="button" className="underline" onClick={() => { setU('bienestar'); setP('Bienestar2026!'); }}>bienestar / Bienestar2026!</button></li>
-              <li><b className="text-fg">{t('login.roleStudent')}:</b> <button type="button" className="underline" onClick={() => { setU('202600002'); setP('Estudiante2026!'); }}>202600002 / Estudiante2026!</button></li>
-            </ul>
-          </div>
-        )}
-        <div className="mt-4 flex justify-center">
-          <button className="btn-ghost btn" onClick={() => set({ lang: lang === 'es' ? 'en' : 'es' })}>{lang === 'es' ? 'English' : 'Español'}</button>
-        </div>
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-4">
+      <div className="flex w-full max-w-md justify-end gap-2">
+        <button className="btn touch" onClick={() => set({ lang: lang === 'es' ? 'en' : 'es' })}><Languages size={16} aria-hidden /> {lang === 'es' ? 'English' : 'Español'}</button>
+        <button className="btn touch" onClick={() => set({ theme: isDark(theme) ? 'light' : 'dark' })} aria-label={t('palette.theme')}><SunMoon size={16} aria-hidden /></button>
       </div>
-    </div>
+      <form className="card w-full max-w-md space-y-4 !p-6" onSubmit={submit}>
+        <div className="flex items-center gap-3">
+          <img src="/icon.svg" alt="" width={40} height={40} className="h-10 w-10 rounded-card" />
+          <div><h1 className="text-title">{t('app.name')} BI</h1><p className="text-label text-muted">{t('login.subtitle')}</p></div>
+        </div>
+        <fieldset>
+          <legend className="label mb-1">{t('login.roleLabel')}</legend>
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t('login.roleLabel')}>
+            {ROLES.map((r) => (
+              <button type="button" role="radio" aria-checked={rol === r.rol} key={r.rol} onClick={() => { setRol(r.rol); setCorreo(r.correo); setError(null); }}
+                className={clsx('flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-card border text-body', rol === r.rol ? 'border-accent-strong bg-accent/10 font-medium text-accent-strong' : 'border-line text-muted hover:text-fg')}>
+                <r.icon size={20} strokeWidth={1.5} aria-hidden /> {t(`login.role.${r.rol}`)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <Field label={t('login.email')}><input className="input touch" type="email" required autoComplete="username" value={correo} onChange={(e) => setCorreo(e.target.value)} /></Field>
+        {error && <p role="alert" className="text-body text-bad-t">{error}</p>}
+        <button className="btn btn-primary touch w-full" disabled={busy}><LogIn size={16} aria-hidden /> {t('login.submit')}</button>
+        <p className="text-label text-muted">{t('login.demo')}</p>
+      </form>
+    </main>
   );
 }

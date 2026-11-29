@@ -1,128 +1,237 @@
+/** Integración API + SQL Server sobre la BD de prueba (npm run db:test). Si no está disponible, se omiten. */
 import sql from 'mssql';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { config } from '../src/config.js';
+import { estado } from '../src/lib/semaforo.js';
 
 const app = createApp();
-const cookieOf = (res: Response) => (res.headers.get('set-cookie') ?? '').split(';')[0];
-const send = (method: string, path: string, cookie = '', body?: unknown) =>
-  app.request(path, { method, headers: { 'content-type': 'application/json', cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
-const login = async (username: string, password: string) => {
-  const r = await send('POST', '/api/auth/login', '', { username, password });
-  return { status: r.status, cookie: cookieOf(r), body: (await r.json()) as any, headers: r.headers };
+let sa: sql.ConnectionPool | null = null;
+const cookies: Record<string, string> = {};
+const send = async (who: string | null, method: string, path: string, body?: unknown) => {
+  const r = await app.request(path, { method, headers: { 'content-type': 'application/json', cookie: who ? cookies[who]! : '' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, body: (await r.json()) as any, headers: r.headers };
 };
-const BIENESTAR = ['bienestar', 'Bienestar2026!'] as const;
-const STUDENT = ['202600001', 'Estudiante2026!'] as const;
+const login = async (who: string, correo: string, rol: string) => {
+  const r = await send(null, 'POST', '/api/auth/login', { correo, rol });
+  cookies[who] = (r.headers.get('set-cookie') ?? '').split(';')[0]!;
+};
+const db = async (q: string) => (await sa!.request().query(q)).recordset as any[];
+const bare = (s: string) => s.replace(/^USE .*\nGO\n/, '').replace(/;$/, '');
 
-let up = false;
-let direct: sql.ConnectionPool;
-let adm = '';
-let stu = '';
-beforeAll(async () => {
-  try {
-    direct = await new sql.ConnectionPool({
-      server: config.db.host, port: config.db.port, user: 'sa', password: process.env.DB_SA_PASSWORD ?? 'Bienestar#2026',
-      database: config.db.martName, options: { encrypt: false, trustServerCertificate: true },
-    }).connect();
-    adm = (await login(...BIENESTAR)).cookie;
-    stu = (await login(...STUDENT)).cookie;
-    up = !!adm && !!stu;
-  } catch {
-    up = false;
-  }
-});
-const itDb = (name: string, fn: () => Promise<void>) =>
-  it(name, async (ctx) => {
-    if (!up) return ctx.skip();
-    await fn();
+try {
+  sa = await new sql.ConnectionPool({
+    server: config.db.host, port: config.db.port, user: 'sa', password: process.env.DB_SA_PASSWORD ?? 'Bienestar#2026',
+    database: 'BienestarOLTP', options: { encrypt: false, trustServerCertificate: true }, connectionTimeout: 4000,
+  }).connect();
+} catch { sa = null; }
+if (!sa) console.warn('Integración omitida: no hay BD de prueba en el puerto', config.db.port);
+
+describe.skipIf(!sa)('API con base de datos', () => {
+  beforeAll(async () => {
+    await login('b', 'bienestar@demo.edu', 'BIENESTAR');
+    await login('d', 'docente@demo.edu', 'ADMIN');
+    for (const c of [1001, 1002, 1359, 1360]) await login(`e${c}`, `estudiante${c}@demo.edu`, 'ESTUDIANTE');
+  });
+  afterAll(async () => { await sa?.close(); });
+
+  describe('sesión y autorización', () => {
+    it('el rol debe coincidir con el de USUARIO y sin sesión no hay datos', async () => {
+      expect((await send(null, 'POST', '/api/auth/login', { correo: 'estudiante1001@demo.edu', rol: 'BIENESTAR' })).status).toBe(401);
+      expect((await send(null, 'GET', '/api/kpis')).status).toBe(401);
+    });
+    it('cada perfil entra solo a lo suyo', async () => {
+      for (const p of ['/api/kpis', '/api/reports/1', '/api/seguimientos', '/api/drivers']) expect((await send('e1001', 'GET', p)).status).toBe(403);
+      expect((await send('b', 'GET', '/api/mis-resultados')).status).toBe(403);
+      expect((await send('d', 'GET', '/api/seguimientos')).status).toBe(403);
+    });
+    it('el código sale de la sesión: un cod_estudiante enviado se ignora', async () => {
+      const mine = await send('e1001', 'GET', '/api/mis-resultados?cod_estudiante=1002');
+      const [x] = await db('SELECT COUNT(*) AS n FROM ENCUESTA_BIENESTAR WHERE cod_estudiante = 1001');
+      expect(mine.body.encuestas).toHaveLength(x.n);
+    });
+    it('nadie puede marcar la recomendación de otro estudiante', async () => {
+      const [r] = await db('SELECT TOP 1 id_recomendacion AS id, estado FROM RECOMENDACION WHERE cod_estudiante = 1002');
+      expect((await send('e1001', 'PATCH', '/api/recomendaciones', { id_recomendacion: r.id, estado: 'APLICADA' })).status).toBe(404);
+      const [after] = await db(`SELECT estado FROM RECOMENDACION WHERE id_recomendacion = ${r.id}`);
+      expect(after.estado).toBe(r.estado);
+    });
   });
 
-describe('autenticación y roles (API + BD)', () => {
-  itDb('sin sesión: 401; la contraseña incorrecta no inicia sesión', async () => {
-    expect((await send('GET', '/api/kpis')).status).toBe(401);
-    expect((await login('bienestar', 'mal')).status).toBe(401);
-    expect((await login('no-existe', 'x')).status).toBe(401);
+  describe('consentimiento, encuesta, suficiencia, alerta y variación', () => {
+    let items: any[] = [];
+    const answers = (swls: number, spaneP: number, spaneN: number, flor: number) => items.map((i) => ({
+      id_item: i.id_item, valor: i.codigo === 'SWLS' ? swls : i.codigo === 'FLOR' ? flor : i.subescala === 'P' ? spaneP : spaneN,
+    }));
+    it('sin consentimiento no se puede participar', async () => {
+      items = (await send('e1360', 'GET', '/api/encuesta')).body.items;
+      expect(items).toHaveLength(25);
+      expect((await send('e1360', 'GET', '/api/consentimiento')).body.registro).toBeNull();
+      expect((await send('e1360', 'POST', '/api/encuesta', { respuestas: answers(2, 2, 4, 3) })).status).toBe(403);
+      expect((await send('e1360', 'POST', '/api/consentimiento', { acepta_seguimiento: true })).status).toBe(201);
+    });
+    it('exige las 25 respuestas dentro de su escala', async () => {
+      expect((await send('e1360', 'POST', '/api/encuesta', { respuestas: answers(2, 2, 4, 3).slice(1) })).status).toBe(400);
+      expect((await send('e1360', 'POST', '/api/encuesta', { respuestas: answers(2, 7, 4, 3) })).status).toBe(422); // SPANE llega hasta 5
+      const dup = answers(2, 2, 4, 3); dup[1] = dup[0]!;
+      expect((await send('e1360', 'POST', '/api/encuesta', { respuestas: dup })).status).toBe(422);
+    });
+    it('calcula puntajes, suficiencia, variación con LAG y un seguimiento por regla cumplida', async () => {
+      // medición 2 previa con SWLS 25 (insertada directamente) y medición 3 baja registrada por la API
+      await db(`INSERT INTO ENCUESTA_BIENESTAR (cod_estudiante, id_ola, fecha_aplicacion) VALUES (1360, 2, '2026-10-10');
+        DECLARE @e INT = SCOPE_IDENTITY();
+        INSERT INTO RESPUESTA (id_encuesta, id_item, valor) SELECT @e, i.id_item, IIF(i.id_instrumento = 2, IIF(i.subescala = 'P', 4, 2), 5) FROM ITEM i;`);
+      expect((await send('e1360', 'POST', '/api/encuesta', { respuestas: answers(2, 2, 4, 3) })).status).toBe(201);
+      expect((await send('e1360', 'POST', '/api/encuesta', { respuestas: answers(2, 2, 4, 3) })).status).toBe(409);
+      const r = (await send('e1360', 'GET', '/api/mis-resultados')).body;
+      expect(r.encuestas[0]).toMatchObject({ PuntajeSWLS: 25, AfectoPositivo: 24, AfectoNegativo: 12, BalanceAfectivo: 12, PuntajeFlorecimiento: 40, DominiosSuficientes: 3, BienestarSuficiente: 1, AlertaBienestar: 0, VariacionPuntajeSWLS: null });
+      expect(r.encuestas[1]).toMatchObject({ PuntajeSWLS: 10, AfectoPositivo: 12, AfectoNegativo: 24, BalanceAfectivo: -12, PuntajeFlorecimiento: 24, DominiosSuficientes: 0, BienestarSuficiente: 0, AlertaBienestar: 1, VariacionPuntajeSWLS: -15 });
+      expect(r.seguimientos.map((s: any) => s.motivo).sort()).toEqual(['ALR_CAIDA', 'ALR_DOMINIOS', 'ALR_SWLS_BAJO']);
+      const recs = (await send('e1360', 'GET', '/api/recomendaciones')).body.propias;
+      expect(recs.map((x: any) => x.categoria)).toEqual(expect.arrayContaining(['APOYO', 'AUTOCUIDADO']));
+    });
+    it('sin autorización de seguimiento no se abre ningún seguimiento', async () => {
+      await send('e1359', 'POST', '/api/consentimiento', { acepta_seguimiento: false });
+      expect((await send('e1359', 'POST', '/api/encuesta', { respuestas: answers(1, 1, 5, 1) })).status).toBe(201);
+      await send('b', 'POST', '/api/seguimientos/generar');
+      const [x] = await db('SELECT COUNT(*) AS n FROM SEGUIMIENTO WHERE cod_estudiante = 1359');
+      expect(x.n).toBe(0);
+    });
+    it('retirar el consentimiento oculta al estudiante y bloquea cambios', async () => {
+      const mine = (await send('b', 'GET', '/api/seguimientos')).body.seguimientos.find((s: any) => s.cod_estudiante === 1360);
+      expect(mine).toBeTruthy();
+      await send('e1360', 'POST', '/api/consentimiento', { acepta_seguimiento: false });
+      const after = (await send('b', 'GET', '/api/seguimientos')).body.seguimientos;
+      expect(after.some((s: any) => s.cod_estudiante === 1360)).toBe(false);
+      expect((await send('b', 'PATCH', `/api/seguimientos/${mine.id_seguimiento}`, { estado: 'EN_CONTACTO' })).status).toBe(404);
+      await send('e1360', 'POST', '/api/consentimiento', { acepta_seguimiento: true });
+    });
+    it('el flujo del seguimiento avanza, fija la fecha de cierre y no retrocede', async () => {
+      const { seguimientos, responsables } = (await send('b', 'GET', '/api/seguimientos?estado=ABIERTO')).body;
+      const id = seguimientos[0].id_seguimiento;
+      expect((await send('b', 'PATCH', `/api/seguimientos/${id}`, { estado: 'EN_CONTACTO', id_responsable: responsables[0].id_usuario, observacion: 'Contacto' })).status).toBe(200);
+      expect((await send('b', 'PATCH', `/api/seguimientos/${id}`, { estado: 'ABIERTO' })).status).toBe(422);
+      expect((await send('b', 'PATCH', `/api/seguimientos/${id}`, { estado: 'CERRADO' })).body.fecha_cierre).toBe('2026-12-07');
+    });
   });
-  itDb('la cookie de sesión es httpOnly y SameSite=Strict', async () => {
-    const l = await login(...BIENESTAR);
-    const sc = l.headers.get('set-cookie') ?? '';
-    expect(sc).toMatch(/HttpOnly/i);
-    expect(sc).toMatch(/SameSite=Strict/i);
-    expect(l.body).toMatchObject({ rol: 'bienestar', cod_estudiante: null });
-  });
-  itDb('/api/auth/me devuelve la sesión y el estudiante queda atado a su código', async () => {
-    const m = (await (await send('GET', '/api/auth/me', stu)).json()) as any;
-    expect(m).toMatchObject({ rol: 'estudiante', cod_estudiante: 202600001 });
-  });
-  itDb('el estudiante no puede ver reportes, explorar, drivers, ETL ni calidad', async () => {
-    for (const [m, p] of [['GET', '/api/reports/1'], ['POST', '/api/explore'], ['GET', '/api/drivers'], ['POST', '/api/etl/run'], ['GET', '/api/etl/runs'], ['GET', '/api/dq']])
-      expect((await send(m, p, stu, m === 'POST' ? {} : undefined)).status, `${m} ${p}`).toBe(403);
-  });
-  itDb('bienestar no puede ver datos individuales ni escribir registros', async () => {
-    expect((await send('GET', '/api/me', adm)).status).toBe(403);
-    expect((await send('POST', '/api/log/survey', adm, { respuestas: [4, 4, 4, 4, 4] })).status).toBe(403);
-  });
-  itDb('/api/me solo devuelve los datos del propio estudiante', async () => {
-    const me = (await (await send('GET', '/api/me', stu)).json()) as any;
-    expect(me.cod_estudiante).toBe(202600001);
-  });
-  itDb('cerrar sesión borra la cookie', async () => {
-    const r = await send('POST', '/api/auth/logout', adm);
-    expect(r.headers.get('set-cookie') ?? '').toMatch(/session=;|Max-Age=0/i);
-  });
-});
 
-describe('integración API + BD', () => {
-  itDb('cada KPI de la API coincide con la consulta SQL directa', async () => {
-    const d = (await (await send('GET', '/api/kpis', adm)).json()) as any;
-    const q = async (t: string) => (await direct.request().query(t)).recordset[0].v as number;
-    const k = Object.fromEntries(d.kpis.map((x: any) => [x.id, x.valor]));
-    expect(k['KPI-01']).toBeCloseTo(await q('SELECT AVG(CAST(PuntajeSWLS AS FLOAT)) v FROM Hecho_Bienestar'), 6);
-    expect(k['KPI-03']).toBeCloseTo(await q('SELECT AVG(ValoracionInteraccion) v FROM Hecho_Interaccion'), 6);
-    expect(k['KPI-02']).toBeCloseTo(
-      await q(`SELECT AVG(CAST(ISNULL(x.h,0) AS FLOAT)) v FROM v_calendario c LEFT JOIN
-      (SELECT h.KeyEstudiante, t.InicioSemana, SUM(h.HorasSignificativas) h FROM Hecho_Interaccion h JOIN DimTiempo t ON t.KeyTiempo=h.KeyTiempo GROUP BY h.KeyEstudiante, t.InicioSemana) x
-      ON x.KeyEstudiante=c.KeyEstudiante AND x.InicioSemana=c.InicioSemana`),
-      6,
-    );
-    expect(k['KPI-04']).toBeCloseTo(
-      await q(`SELECT AVG(CAST(ISNULL(x.d,0) AS FLOAT)) v FROM v_calendario c LEFT JOIN
-      (SELECT h.KeyEstudiante, t.InicioSemana, COUNT(DISTINCT h.KeyTiempo) d FROM Hecho_Actividad h JOIN DimTiempo t ON t.KeyTiempo=h.KeyTiempo
-       JOIN DimActividad a ON a.KeyActividad=h.KeyActividad WHERE a.TipoActividad=N'Actividad física' GROUP BY h.KeyEstudiante, t.InicioSemana) x
-      ON x.KeyEstudiante=c.KeyEstudiante AND x.InicioSemana=c.InicioSemana`),
-      6,
-    );
+  describe('registros y cierre semanal', () => {
+    const inter = { id_vinculo: 1, id_modalidad: 1, fecha: '2026-12-02', duracion_horas: 2, valoracion: 5 };
+    it('registra, cierra una sola vez y bloquea la semana cerrada', async () => {
+      expect((await send('e1001', 'POST', '/api/interaccion', inter)).status).toBe(201);
+      expect((await send('e1001', 'POST', '/api/actividad', { id_actividad: 1, fecha: '2026-12-03', duracion_min: 30 })).status).toBe(201);
+      expect((await send('e1001', 'POST', '/api/semana/cerrar', { semana_inicio: '2026-12-07' })).status).toBe(422); // no ha terminado
+      expect((await send('e1001', 'POST', '/api/semana/cerrar', { semana_inicio: '2026-12-01' })).status).toBe(422); // no es lunes
+      expect((await send('e1001', 'POST', '/api/semana/cerrar', { semana_inicio: '2026-11-30' })).status).toBe(201);
+      expect((await send('e1001', 'POST', '/api/semana/cerrar', { semana_inicio: '2026-11-30' })).status).toBe(409);
+      expect((await send('e1001', 'POST', '/api/interaccion', inter)).status).toBe(409);
+    });
+    it('una semana sin registros se puede cerrar y cuenta como cero', async () => {
+      expect((await send('e1360', 'POST', '/api/semana/cerrar', { semana_inicio: '2026-11-30' })).status).toBe(201);
+      const r = (await send('e1360', 'GET', '/api/mis-resultados')).body;
+      expect(r.semanas.at(-1)).toMatchObject({ semana: '2026-11-30', HorasSemana: 0, DiasActividadFisica: 0 });
+    });
+    it('valida fechas y duraciones', async () => {
+      expect((await send('e1002', 'POST', '/api/interaccion', { ...inter, fecha: '2026-12-09' })).status).toBe(422);
+      expect((await send('e1002', 'POST', '/api/interaccion', { ...inter, duracion_horas: 25 })).status).toBe(400);
+      expect((await send('e1002', 'POST', '/api/actividad', { id_actividad: 1, fecha: '2026-12-02', duracion_min: 601 })).status).toBe(400);
+    });
+    it('la IA guarda recomendaciones y el estudiante las aplica', async () => {
+      const a = await send('e1001', 'POST', '/api/ai/recommend');
+      expect(a.status).toBe(200);
+      expect(a.body.recomendaciones.length).toBeGreaterThanOrEqual(3);
+      const mine = (await send('e1001', 'GET', '/api/recomendaciones')).body.propias;
+      const id = mine.find((x: any) => x.estado === 'NUEVA').id_recomendacion;
+      expect((await send('e1001', 'PATCH', '/api/recomendaciones', { id_recomendacion: id, estado: 'APLICADA' })).status).toBe(200);
+    });
   });
-  itDb('los 7 reportes responden y respetan el diseño', async () => {
-    for (let n = 1; n <= 7; n++) {
-      const r = (await (await send('GET', `/api/reports/${n}`, adm)).json()) as any;
-      expect(r.rows.length, `R${n}`).toBeGreaterThan(0);
-      expect(r.validated, `R${n}`).toBe(true);
-    }
-  });
-  itDb('k-anonimato oculta valores con k alto', async () => {
-    const r = (await (await send('GET', '/api/reports/7?k=50', adm)).json()) as any;
-    expect(r.rows.some((x: any) => x.suppressed && x.valor === null)).toBe(true);
-  });
-  itDb('variación SWLS con LAG: nula en la primera ola', async () => {
-    const r = (
-      await direct.request().query(`WITH p AS (SELECT h.KeyEstudiante, dt.OlaMedicion, h.PuntajeSWLS FROM Hecho_Bienestar h JOIN DimTiempo dt ON dt.KeyTiempo=h.KeyTiempo)
-      SELECT TOP 1 PuntajeSWLS - LAG(PuntajeSWLS) OVER (PARTITION BY KeyEstudiante ORDER BY OlaMedicion) v FROM p WHERE KeyEstudiante = 1 ORDER BY OlaMedicion`)
-    ).recordset[0];
-    expect(r.v).toBeNull();
-  });
-  itDb('registrar encuesta: valida rango y ola', async () => {
-    expect((await send('POST', '/api/log/survey', stu, { fecha: '2026-12-02', respuestas: [1, 2, 3, 4, 8] })).status).toBe(400);
-    expect((await send('POST', '/api/log/survey', stu, { fecha: '2026-11-26', respuestas: [4, 4, 4, 4, 4] })).status).toBe(422);
-  });
-  itDb('ETL idempotente: dos corridas dejan los mismos conteos', async () => {
-    const cnt = async () =>
-      (await direct.request().query('SELECT (SELECT COUNT(*) FROM Hecho_Bienestar) a, (SELECT COUNT(*) FROM Hecho_Interaccion) b, (SELECT COUNT(*) FROM Hecho_Actividad) c, (SELECT COUNT(*) FROM DimEstudiante) d')).recordset[0];
-    await send('POST', '/api/etl/run', adm, {});
-    const a = await cnt();
-    const r = (await (await send('POST', '/api/etl/run', adm, {})).json()) as any;
-    const b = await cnt();
-    expect(r.ok).toBe(true);
-    expect(b).toEqual(a);
+
+  describe('ETL y consistencia de los KPI', () => {
+    beforeAll(async () => { expect((await send('b', 'POST', '/api/etl/run')).body.ok).toBe(true); });
+    it('el ETL es idempotente y queda auditado', async () => {
+      const second = (await send('b', 'POST', '/api/etl/run')).body;
+      expect(second.pasos.find((p: any) => p.paso === 'Hechos')).toMatchObject({ estado: 'OK', insertadas: 0 });
+    });
+    it.each(['', 'escuela=Ing.%20Civil', 'facultad=Ciencias%20Sociales'])('cada KPI vale lo mismo en resumen, reportes y consulta SQL [%s]', async (qs) => {
+      const k = Object.fromEntries((await send('b', 'GET', `/api/kpis?${qs}`)).body.kpis.map((x: any) => [x.id, x.valor]));
+      const [r1, r2, r3, r4, r5, r6, r7, r8] = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map(async (n) => (await send('b', 'GET', `/api/reports/${n}?${qs}`)).body));
+      const totals = (r: any, b = 0) => r.blocks[b].rows.filter((x: any) => x.type === 'total');
+      const last = (r: any, b: number, col: string) => totals(r, b).at(-1).cells[col].v;
+      expect(['PuntajeSWLS', 'BalanceAfectivo', 'PuntajeFlorecimiento', 'BienestarSuficiente', 'AlertaBienestar'].map((m) => last(r6, 0, m)))
+        .toEqual([k['KPI-01'], k['KPI-02'], k['KPI-03'], k['KPI-04'], k['KPI-08']]);
+      expect([last(r1, 0, 'total'), last(r1, 1, 'total'), last(r2, 0, '3'), last(r2, 1, '3')]).toEqual([k['KPI-01'], k['KPI-01'], k['KPI-01'], k['KPI-08']]);
+      // reportes 3, 4 y 5 coinciden entre sí
+      expect([last(r3, 0, 'total'), totals(r5)[0].cells.total.v, totals(r5)[1].cells.total.v]).toEqual([k['KPI-05'], k['KPI-05'], k['KPI-07']]);
+      expect(last(r3, 1, 'total')).toBe(k['KPI-06']);
+      expect(last(r4, 0, 'total')).toBe(last(r4, 1, 'total'));
+      const suf = r7.blocks[0].rows.find((x: any) => x.type === 'subtotal').cells['3'].v;
+      expect(Math.round((suf / last(r7, 0, '3')) * 100) / 100).toBe(k['KPI-04']);
+      expect(totals(r8).map((x: any) => x.cells.total.v)).toEqual([k['KPI-09'], k['KPI-10']]);
+      for (const id of Object.keys(k)) {
+        const q = (await send('b', 'GET', `/api/kpis/${id}/sql?${qs}`)).body.sql;
+        const lab = (await send('b', 'POST', '/api/sql', { sql: bare(q) })).body;
+        expect(lab.rows[0][lab.columns.indexOf('Valor')], id).toBe(k[id]);
+      }
+    });
+    it('el semáforo de SQL y el de la API coinciden', async () => {
+      const cfg = (await send('b', 'GET', '/api/config/kpi')).body;
+      for (const c of cfg) for (const v of [c.umbral_bueno, c.umbral_regular, c.umbral_bueno - 0.01, c.umbral_regular + 0.01, c.umbral_regular - 0.01]) {
+        const r = await sa!.request().input('k', c.kpi).input('v', sql.Decimal(9, 2), v).query('SELECT Mart_Bienestar.dbo.fn_Semaforo(@k, @v) AS e');
+        expect(estado(v, c), `${c.kpi} ${v}`).toBe(r.recordset[0].e.toLowerCase());
+      }
+    });
+    it('las consultas SQL de los 8 reportes se ejecutan en el laboratorio', async () => {
+      for (let n = 1; n <= 8; n++) {
+        for (const q of (await send('b', 'GET', `/api/reports/${n}`)).body.sql) {
+          const r = await send('b', 'POST', '/api/sql', { sql: bare(q) });
+          expect(r.status, `reporte ${n}: ${r.body.error}`).toBe(200);
+        }
+      }
+    });
+    it('el laboratorio no expone códigos de estudiante ni el OLTP', async () => {
+      for (const s of ['SELECT cod_estudiante FROM DimEstudiante', 'SELECT * FROM DimEstudiante', 'SELECT * FROM BienestarOLTP.dbo.USUARIO']) {
+        expect((await send('d', 'POST', '/api/sql', { sql: s })).status).toBe(422);
+      }
+    });
+    it('el explorador coincide con los KPI y rechaza cruces inválidos', async () => {
+      const k = (await send('b', 'GET', '/api/kpis')).body.kpis;
+      for (const measure of ['HorasSemana', 'HorasSignificativas']) {
+        const e = (await send('b', 'POST', '/api/explore', { measure, denominator: 'NroRegistrosSemana' })).body;
+        expect(e.rows[0].valor).toBe(k[4].valor);
+      }
+      expect((await send('b', 'POST', '/api/explore', { measure: 'HorasSemana', rows: ['TipoVinculo'] })).status).toBe(422);
+    });
+    it('k-anonimato: ningún grupo de menos de 5 estudiantes muestra su valor', async () => {
+      const e = (await send('b', 'POST', '/api/explore', { measure: 'PuntajeSWLS', denominator: 'NroEncuestas', rows: ['Escuela', 'CicloEstudios', 'RangoIngreso'] })).body;
+      const small = e.rows.filter((r: any) => r.n < 5);
+      expect(small.length).toBeGreaterThan(0);
+      expect(small.every((r: any) => r.valor === null && r.sup)).toBe(true);
+    });
+    it('drivers: matriz de correlaciones y rankings', async () => {
+      const d = (await send('b', 'GET', '/api/drivers')).body;
+      expect(d.matrix).toHaveLength(5);
+      expect(d.vinculos).toHaveLength(4);
+      expect(d.actividades).toHaveLength(5);
+    });
+    it('calidad de datos: reglas estructurales sin fallas', async () => {
+      const q = (await send('b', 'GET', '/api/dq')).body;
+      for (const id of ['DQ-01', 'DQ-02', 'DQ-03', 'DQ-04', 'DQ-06', 'DQ-07']) expect(q.find((x: any) => x.id === id).fallas, id).toBe(0);
+    });
+    it('cambiar umbrales cambia el semáforo y cambiar reglas recalcula las alertas con el ETL', async () => {
+      const kpi = async (i: number) => (await send('b', 'GET', '/api/kpis')).body.kpis[i];
+      const th = (b: number, r: number) => send('b', 'PUT', '/api/config/kpi', { kpi: [{ kpi: 'KPI-01', umbral_bueno: b, umbral_regular: r }] });
+      expect((await th(10, 20)).status).toBe(422);
+      await th(22, 20);
+      expect((await kpi(0)).estado).toBe('bueno');
+      await th(26, 20);
+      const rule = (valor: number) => send('b', 'PUT', '/api/config/reglas', { reglas: [{ codigo: 'ALR_SWLS_BAJO', valor }] });
+      const before = (await kpi(7)).valor;
+      expect((await rule(25)).status).toBe(200);
+      await send('b', 'POST', '/api/etl/run');
+      expect((await kpi(7)).valor).toBeGreaterThan(before);
+      await rule(20);
+      await send('b', 'POST', '/api/etl/run');
+      expect((await kpi(7)).valor).toBe(before);
+    });
   });
 });

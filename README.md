@@ -1,15 +1,18 @@
 # Bienestar BI
 
-Aplicación web y móvil (PWA) de **Inteligencia de Negocios** para el seguimiento del **bienestar subjetivo de estudiantes universitarios**: 4 indicadores con semáforo (satisfacción con la vida, interacción social significativa, calidad relacional y actividad física), siete reportes de gestión, explorador analítico propio, un módulo para que el estudiante registre su bienestar y un coach de IA que solo interpreta los indicadores.
+Aplicación web y móvil (PWA) de **Inteligencia de Negocios** para el seguimiento del **bienestar subjetivo de estudiantes universitarios**, construida según el informe `Informe_BI_Bienestar_Subjetivo_Final`: tres instrumentos (SWLS, SPANE y Florecimiento), 10 KPI con semáforo, 8 reportes de gestión, dos perfiles (Bienestar y Estudiante), seguimiento con consentimiento y recomendaciones con IA no predictiva.
 
 Proyecto del curso de Inteligencia de Negocios (Unidad 3, tema G3: *La Ciencia de la Felicidad y el Bienestar Subjetivo*). Plataforma asignada: AWS. Sin Power BI, Qlik ni Tableau: los visualizadores son componentes propios (React + Apache ECharts).
 
 | Carpeta | Contenido |
 |---|---|
-| [`Datos/`](Datos) | Scripts SQL Server: OLTP, datos sintéticos reproducibles, Data Mart en estrella, ETL, consultas de los KPI y usuarios de BD |
-| [`Software/`](Software) | `web/` (React + Vite), `api/` (Hono + Node), `infra/` (Docker), `docs/` (manuales) |
+| [`Datos/`](Datos) | Scripts SQL Server `01_oltp.sql` … `07_security.sql` (OLTP de 25 tablas, data mart de 8 dimensiones y 6 hechos, ETL, KPI) y `seed/` (datos sintéticos reproducibles) |
+| [`Software/`](Software) | `web/` (React + Vite), `api/` (Hono + Node), `infra/` (Docker), `docs/` (manuales y capturas) |
+| [`Documento/`](Documento) | Informe en Word |
 | [`Videos/`](Videos) | Guiones del video general (10 min) y del ejecutivo (3 min) |
 
-**Para ejecutarlo:** consulta [`Software/README.md`](Software/README.md) (instalación en 10 minutos con Docker y credenciales de demostración).
+**Para ejecutarlo:** [`Software/README.md`](Software/README.md).
 
-> Todos los datos son **sintéticos**, generados para demostrar el diseño. Las contraseñas de demostración del README deben cambiarse antes de cualquier despliegue.
+`Datos_Scripts_Base.sql` es el script original del informe. Los scripts de `Datos/` salen de él, con las correcciones listadas en [`Software/docs/decisiones.md`](Software/docs/decisiones.md).
+
+> Todos los datos son **sintéticos**. El ingreso es de demostración (sin contraseña) y las contraseñas de base de datos del repositorio son de desarrollo: cámbialas antes de cualquier despliegue.

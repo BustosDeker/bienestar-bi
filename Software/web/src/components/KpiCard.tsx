@@ -1,68 +1,75 @@
 import { animate, motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownRight, ArrowUpRight, Footprints, HeartHandshake, Minus, Smile, Users } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { KpiData } from '../lib/api';
-import { fmt, fmtSigned } from '../lib/util';
-import Chart from './Chart';
+import { useQS } from '../lib/hooks';
+import type { Kpi } from '../lib/types';
+import { ESTADO_CLASS, fmt, fmtSigned } from '../lib/util';
+import SqlButton from './SqlButton';
 import { EstadoBadge } from './ui';
 
-const ICONS = { 'KPI-01': Smile, 'KPI-02': Users, 'KPI-03': HeartHandshake, 'KPI-04': Footprints };
-const DECIMALS = { 'KPI-01': 1, 'KPI-02': 1, 'KPI-03': 2, 'KPI-04': 2 } as const;
-
-export function AnimatedNumber({ value, decimals, className }: { value: number | null; decimals: number; className?: string }) {
+export function AnimatedNumber({ value }: { value: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const reduce = useReducedMotion();
-  const prev = useRef(0);
+  const prev = useRef(value);
   useEffect(() => {
-    if (value === null || !ref.current) return;
-    if (reduce) { ref.current.textContent = fmt(value, decimals); return; }
-    const c = animate(prev.current, value, { duration: 0.6, ease: 'easeOut', onUpdate: (v) => { if (ref.current) ref.current.textContent = fmt(v, decimals); } });
+    const from = prev.current;
     prev.current = value;
-    return () => c.stop();
-  }, [value, decimals, reduce]);
-  return <span ref={ref} className={className}>{value === null ? '—' : fmt(value, decimals)}</span>;
+    const done = () => { if (ref.current) ref.current.textContent = fmt(value); };
+    if (reduce || from === value) { done(); return; }
+    const c = animate(from, value, { duration: 0.6, ease: 'easeOut', onUpdate: (v) => { if (ref.current) ref.current.textContent = fmt(v); } });
+    return () => { c.stop(); done(); };
+  }, [value, reduce]);
+  return <span ref={ref} data-testid="kpi-value" className="text-kpi tnum">{fmt(value)}</span>;
 }
 
-export default function KpiCard({ kpi, index }: { kpi: KpiData; index: number }) {
+/** Meta "bueno" del semáforo; en el KPI-08 menor es mejor. */
+export const goal = (u: Kpi['umbral']) => (u.sentido === 'MENOR' ? `< ${fmt(u.umbral_bueno)}` : `≥ ${fmt(u.umbral_bueno)}`);
+
+export default function KpiCard({ kpi, index, periodo }: { kpi: Kpi; index: number; periodo: string }) {
   const { t } = useTranslation();
-  const Icon = ICONS[kpi.id];
-  const dec = DECIMALS[kpi.id];
+  const qs = useQS();
   const reduce = useReducedMotion();
   const v = kpi.variacion;
-  const VarIcon = v === null ? Minus : v >= 0 ? ArrowUpRight : ArrowDownRight;
-  const unit = kpi.id === 'KPI-01' ? t('kpi.unit1') : kpi.id === 'KPI-02' ? t('kpi.unit2') : kpi.id === 'KPI-03' ? t('kpi.unit3') : t('kpi.unit4');
-  const color = kpi.estado === 'bueno' ? 'var(--good)' : kpi.estado === 'malo' ? 'var(--bad)' : 'var(--warn)';
-  const spark = {
-    grid: { left: 0, right: 0, top: 4, bottom: 4 },
-    xAxis: { type: 'category', show: false, data: kpi.series.map((s) => s.grupo) },
-    yAxis: { type: 'value', show: false, scale: true },
-    tooltip: { trigger: 'axis', confine: true, valueFormatter: (x: number) => fmt(x, dec) },
-    series: [{ type: 'line', data: kpi.series.map((s) => s.valor), smooth: true, symbol: 'none', lineStyle: { width: 2, color }, areaStyle: { color, opacity: 0.08 } }],
-  };
+  const VarIcon = v === null || v === 0 ? Minus : v > 0 ? ArrowUpRight : ArrowDownRight;
+  const better = v === null || v === 0 ? null : (v > 0) === (kpi.umbral.sentido === 'MAYOR');
+  const color = kpi.estado ? ESTADO_CLASS[kpi.estado].color : 'var(--muted)';
+  const points = kpi.serie.filter((p) => p.valor !== null);
   return (
-    <motion.article
-      initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04, duration: 0.25 }}
-      className="card flex flex-col gap-2" aria-labelledby={`k-${kpi.id}`}>
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-muted"><Icon size={18} strokeWidth={1.5} aria-hidden /><h3 id={`k-${kpi.id}`} className="text-label font-medium">{kpi.id} · {t(`kpi.${kpi.id}`)}</h3></div>
-        <EstadoBadge estado={kpi.estado} />
+    <motion.article data-kpi={kpi.id} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.03, duration: 0.25 }}
+      className="card flex flex-col gap-1.5" style={{ borderTopColor: color, borderTopWidth: 2 }} aria-labelledby={`k-${kpi.id}`}>
+      <header className="flex items-start justify-between gap-2">
+        <h3 id={`k-${kpi.id}`} className="text-label font-medium text-muted">{kpi.id} · {t(`kpi.name.${kpi.id}`)}</h3>
+        <EstadoBadge estado={kpi.estado} className="shrink-0" />
       </header>
-      {kpi.suppressed ? (
-        <p className="py-6 text-body text-muted">{t('privacy.suppressed')}</p>
-      ) : (
+      {kpi.suppressed ? <p className="py-6 text-muted">{t('privacy.suppressed')}</p> : kpi.valor === null ? <p className="py-6 text-muted">{t('common.noData')}</p> : (
         <>
-          <div className="flex items-baseline gap-2">
-            <AnimatedNumber value={kpi.valor} decimals={dec} className="kpi-value text-kpi tnum" />
-            <span className="text-label text-muted">{unit}</span>
-          </div>
-          <div className="flex items-center gap-1 text-label text-muted tnum">
-            <VarIcon size={14} aria-hidden /> <span>{fmtSigned(v, dec)} {t('kpi.vsPrev')}</span>
-            <span className="ml-auto">{t('kpi.target')} ≥ {kpi.umbral.umbral_bueno}</span>
-          </div>
-          <Chart option={spark} height={44} label={t('kpi.sparkLabel', { id: kpi.id })} table={{ columns: [t('kpi.group'), t('kpi.value')], rows: kpi.series.map((s) => [s.grupo, Number(fmt(s.valor, dec).replace(',', '.'))]) }} />
+          <div className="flex items-baseline gap-2"><AnimatedNumber value={kpi.valor} /><span className="text-label text-muted">{t(`kpi.unit.${kpi.id}`)}</span></div>
+          <p className="text-label text-muted">{kpi.medicion ? `${t('common.wave')} ${kpi.medicion}` : `${t('common.term')} ${periodo}`} · {t('kpi.goal')} {goal(kpi.umbral)}</p>
+          <p className="flex items-start gap-1 text-label text-muted tnum">
+            <VarIcon size={14} aria-hidden className={`mt-px shrink-0 ${better === null ? '' : better ? 'text-good-t' : 'text-bad-t'}`} />
+            {v === null ? t('kpi.noPrev') : <span>{fmtSigned(v)} {t('kpi.vsWaves', { last: kpi.variacionDe![0], prev: kpi.variacionDe![1] })}{better === null ? '' : ` · ${better ? t('kpi.better') : t('kpi.worse')}`}</span>}
+          </p>
+          {points.length > 1 && <Sparkline values={points.map((p) => p.valor!)} color={color} label={t('kpi.sparkLabel', { id: kpi.id })} />}
+          {kpi.id === 'KPI-10' && <p className="text-label text-muted">{t('kpi.note10')}</p>}
         </>
       )}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 border-t border-line pt-1">
+        <span className="min-w-0 text-[11px] leading-4 text-muted [overflow-wrap:anywhere]"><span className="inline-block">Σ{kpi.num}</span> <span className="inline-block">÷ Σ{kpi.den}</span></span>
+        <SqlButton compact title={kpi.id} path={`/api/kpis/${kpi.id}/sql?${qs}`} />
+      </div>
     </motion.article>
+  );
+}
+
+/** Minigráfico en SVG: ligero (sin librería) y con los colores del tema. */
+function Sparkline({ values, color, label }: { values: number[]; color: string; label: string }) {
+  const min = Math.min(...values), span = Math.max(...values) - min || 1;
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * 196 + 2).toFixed(1)},${(36 - ((v - min) / span) * 32).toFixed(1)}`).join(' ');
+  return (
+    <svg viewBox="0 0 200 40" preserveAspectRatio="none" className="h-10 w-full" role="img" aria-label={`${label}: ${fmt(values[0])} → ${fmt(values.at(-1))}`}>
+      <polygon points={`2,40 ${pts} 198,40`} fill={color} opacity="0.08" />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }

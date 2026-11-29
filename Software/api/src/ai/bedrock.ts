@@ -1,46 +1,47 @@
+/** Proveedor Amazon Bedrock (activable con AI_PROVIDER=bedrock). Solo envía el estado de los indicadores. */
+import { z } from 'zod';
 import { config } from '../config.js';
-import type { RecommendInput, Recommendation, RecommendationProvider } from './types.js';
+import type { AiInput, Recomendacion, RecommendationProvider } from './types.js';
 
-const SYSTEM: Record<'es' | 'en', string> = {
-  es: 'Eres un asistente de bienestar estudiantil. Recibes indicadores agregados con su estado de semáforo. Redacta de 3 a 5 recomendaciones prácticas, breves y no clínicas, indicando de qué indicador provienen. No diagnostiques, no predigas, no inventes cifras y no afirmes causalidad. Si el indicador de satisfacción con la vida (KPI-01) está en rojo (malo), recomienda acudir a la oficina de bienestar estudiantil. Responde SOLO con un arreglo JSON: [{"kpi":"KPI-01","text":"..."}].',
-  en: 'You are a student wellbeing assistant. You receive aggregated indicators with their traffic-light status. Write 3 to 5 practical, brief, non-clinical recommendations, stating which indicator each comes from. Do not diagnose, predict, invent figures or claim causality. If the life-satisfaction indicator (KPI-01) is red (malo), recommend visiting the student wellbeing office. Reply ONLY with a JSON array: [{"kpi":"KPI-01","text":"..."}].',
-};
+export const SYSTEM = `Eres un asistente de bienestar estudiantil. Recibes el estado de los indicadores de un estudiante (puntajes, semáforo y variación), sin datos que lo identifiquen. Redacta de 3 a 5 recomendaciones prácticas, breves y no clínicas, e indica de qué indicador proviene cada una. No diagnostiques ni predigas, no inventes cifras ni afirmes causalidad. Si "alerta" es verdadero, incluye una recomendación de categoría APOYO que sugiera acudir a bienestar universitario. Responde SOLO con un arreglo JSON: [{"categoria":"INTERACCION|ACTIVIDAD|AUTOCUIDADO|APOYO","indicador":"KPI-05","texto":"..."}].`;
+
+const schema = z.array(z.object({
+  categoria: z.enum(['INTERACCION', 'ACTIVIDAD', 'AUTOCUIDADO', 'APOYO']),
+  indicador: z.string().max(20),
+  texto: z.string().min(5).max(600),
+})).min(1);
+
+/** Carga enviada al modelo: construida campo por campo para que no pueda colarse ningún identificador. */
+export const payload = (i: AiInput) => ({
+  idioma: i.lang,
+  indicadores: i.indicadores.map((x) => ({ codigo: x.codigo, nombre: x.nombre, valor: x.valor, estado: x.estado, variacion: x.variacion })),
+  dominiosSuficientes: i.dominiosSuficientes,
+  alerta: i.alerta,
+});
+
+export function parseReply(text: string): Recomendacion[] {
+  const m = text.match(/\[[\s\S]*\]/);
+  return schema.parse(JSON.parse(m ? m[0] : text)).slice(0, 5);
+}
 
 export const bedrockProvider: RecommendationProvider = {
   name: 'bedrock',
-  async recommend(input: RecommendInput): Promise<Recommendation[]> {
+  async recommend(input: AiInput) {
     if (!config.ai.modelId) throw new Error('BEDROCK_MODEL_ID no configurado');
     const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
     const client = new BedrockRuntimeClient({ region: config.ai.region });
-    // Solo valores agregados de KPI: nunca datos personales
-    const payload = input.kpis.map((k) => ({
-      indicador: k.id,
-      valor: k.valor === null ? null : Math.round(k.valor * 100) / 100,
-      estado: k.estado,
-    }));
     let lastErr: unknown;
     for (let attempt = 0; attempt <= config.ai.retries; attempt++) {
       const ac = new AbortController();
       const t = setTimeout(() => ac.abort(), config.ai.timeoutMs);
       try {
-        const res = await client.send(
-          new ConverseCommand({
-            modelId: config.ai.modelId,
-            system: [{ text: SYSTEM[input.lang] }],
-            messages: [{ role: 'user', content: [{ text: JSON.stringify(payload) }] }],
-            inferenceConfig: { maxTokens: 700, temperature: 0.3 },
-          }),
-          { abortSignal: ac.signal },
-        );
-        const text = res.output?.message?.content?.[0]?.text ?? '';
-        const m = text.match(/\[[\s\S]*\]/);
-        const arr = JSON.parse(m ? m[0] : text) as Recommendation[];
-        const clean = arr
-          .filter((r) => r && typeof r.text === 'string')
-          .slice(0, 5)
-          .map((r) => ({ kpi: String(r.kpi ?? 'GENERAL'), text: r.text }));
-        if (clean.length < 1) throw new Error('respuesta vacía');
-        return clean;
+        const res = await client.send(new ConverseCommand({
+          modelId: config.ai.modelId,
+          system: [{ text: SYSTEM }],
+          messages: [{ role: 'user', content: [{ text: JSON.stringify(payload(input)) }] }],
+          inferenceConfig: { maxTokens: 700, temperature: 0.3 },
+        }), { abortSignal: ac.signal });
+        return parseReply(res.output?.message?.content?.[0]?.text ?? '');
       } catch (e) {
         lastErr = e;
       } finally {

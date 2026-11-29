@@ -5,7 +5,8 @@ import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { ApiError } from '../lib/api';
-import { ESTADO_CLASS, type Estado } from '../lib/util';
+import type { Estado } from '../lib/types';
+import { ESTADO_CLASS } from '../lib/util';
 
 export function EstadoBadge({ estado, className }: { estado: Estado; className?: string }) {
   const { t } = useTranslation();
@@ -120,13 +121,14 @@ export const toast = { ok: (t: string) => useToasts.getState().push('ok', t), er
 export function Toaster() {
   const list = useToasts((s) => s.list);
   const drop = useToasts((s) => s.drop);
+  const { t } = useTranslation();
   return (
     <div className="chrome pointer-events-none fixed bottom-20 right-3 z-[60] flex w-[min(360px,92vw)] flex-col gap-2 md:bottom-4" aria-live="polite">
       {list.map((x) => (
         <div key={x.id} role={x.kind === 'error' ? 'alert' : 'status'} className="pointer-events-auto flex items-start gap-2 rounded-card border border-line bg-surface p-3 text-body shadow-float">
           {x.kind === 'ok' ? <CheckCircle2 size={18} className="mt-0.5 text-good-t" aria-hidden /> : <AlertTriangle size={18} className="mt-0.5 text-bad-t" aria-hidden />}
           <span className="flex-1">{x.text}</span>
-          <button onClick={() => drop(x.id)} aria-label="close" className="text-muted"><X size={14} /></button>
+          <button onClick={() => drop(x.id)} aria-label={t('common.close')} className="-m-2 p-2 text-muted"><X size={14} /></button>
         </div>
       ))}
     </div>

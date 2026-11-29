@@ -1,12 +1,2 @@
-/** k-anonimato: oculta (valor = null, suppressed = true) las filas cuyo grupo tiene menos de k estudiantes. */
-export function applyK<T extends Record<string, any>>(rows: T[], k: number, nField = 'n', valueFields: string[] = ['valor']): (T & { suppressed?: boolean })[] {
-  return rows.map((r) => {
-    const n = r[nField];
-    if (typeof n === 'number' && n < k) {
-      const c: any = { ...r, suppressed: true };
-      for (const f of valueFields) c[f] = null;
-      return c;
-    }
-    return r;
-  });
-}
+/** k-anonimato: un agregado calculado sobre 1..k-1 estudiantes no se muestra. 0 es "sin datos". */
+export const hidden = (n: number | null | undefined, k: number) => typeof n === 'number' && n > 0 && n < k;

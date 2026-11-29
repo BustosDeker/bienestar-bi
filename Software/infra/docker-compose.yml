@@ -1,7 +1,7 @@
 services:
   db:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: bienestar-sql
+    container_name: ${SQL_NAME:-bienestar}-sql
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
@@ -9,7 +9,7 @@ services:
     ports:
       - "${DB_PORT:-14330}:1433"
     volumes:
-      - sqldata:/var/opt/mssql
+      - sqldata_v2:/var/opt/mssql
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
       interval: 5s
@@ -18,7 +18,7 @@ services:
 
   db-init:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: bienestar-init
+    container_name: ${SQL_NAME:-bienestar}-init
     depends_on:
       db:
         condition: service_healthy
@@ -32,4 +32,4 @@ services:
     restart: "no"
 
 volumes:
-  sqldata:
+  sqldata_v2:

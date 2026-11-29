@@ -10,7 +10,6 @@ export default function Root() {
   const lang = useUI((s) => s.lang);
   const theme = useUI((s) => s.theme);
   const accent = useUI((s) => s.accent);
-  const density = useUI((s) => s.density);
   const ready = useAuth((s) => s.ready);
 
   useEffect(() => { loadSession(); }, []);
@@ -20,7 +19,6 @@ export default function Root() {
       const d = isDark(theme);
       document.documentElement.classList.add('theme-anim');
       document.documentElement.classList.toggle('dark', d);
-      document.documentElement.classList.toggle('density-compact', density === 'compact');
       import('../lib/accent').then((m) => m.applyAccent(accent, d));
       setTimeout(() => document.documentElement.classList.remove('theme-anim'), 250);
     };
@@ -28,7 +26,7 @@ export default function Root() {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
-  }, [theme, accent, density]);
+  }, [theme, accent]);
 
   if (!ready) return <div className="flex min-h-screen items-center justify-center text-section text-muted" role="status">Bienestar</div>;
   return <Outlet />;

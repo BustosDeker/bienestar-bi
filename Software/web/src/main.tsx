@@ -8,9 +8,11 @@ import { Loading } from './components/ui';
 import './i18n';
 import './index.css';
 import Login from './pages/Login';
-import Overview from './pages/Overview';
 
-const lz = (f: () => Promise<{ default: React.ComponentType }>) => { const C = lazy(f); return <Suspense fallback={<Loading rows={4} />}><C /></Suspense>; };
+const page = (path: string, load: () => Promise<{ default: React.ComponentType }>) => {
+  const C = lazy(load);
+  return { path, element: <Suspense fallback={<Loading rows={4} />}><C /></Suspense> };
+};
 
 const router = createBrowserRouter([
   {
@@ -20,14 +22,22 @@ const router = createBrowserRouter([
       {
         element: <Layout />,
         children: [
-          { path: '/', element: <Overview /> },
-          { path: '/reportes', element: lz(() => import('./pages/Reports')) },
-          { path: '/explorador', element: lz(() => import('./pages/Explorer')) },
-          { path: '/drivers', element: lz(() => import('./pages/Drivers')) },
-          { path: '/mi-bienestar', element: lz(() => import('./pages/Student')) },
-          { path: '/coach', element: lz(() => import('./pages/Coach')) },
-          { path: '/etl', element: lz(() => import('./pages/Etl')) },
-          { path: '/ajustes', element: lz(() => import('./pages/Settings')) },
+          page('/', () => import('./pages/Overview')),
+          page('/reportes', () => import('./pages/Reports')),
+          page('/explorador', () => import('./pages/Explorer')),
+          page('/seguimientos', () => import('./pages/FollowUps')),
+          page('/recomendaciones', () => import('./pages/Recommendations')),
+          page('/drivers', () => import('./pages/Drivers')),
+          page('/etl', () => import('./pages/Etl')),
+          page('/configuracion', () => import('./pages/Config')),
+          page('/sql', () => import('./pages/SqlLab')),
+          page('/evidencia', () => import('./pages/Evidence')),
+          page('/ajustes', () => import('./pages/Settings')),
+          page('/mi', () => import('./pages/student/Results')),
+          page('/mi/encuesta', () => import('./pages/student/Survey')),
+          page('/mi/registro', () => import('./pages/student/Logs')),
+          page('/mi/recomendaciones', () => import('./pages/student/Recs')),
+          page('/mi/seguimiento', () => import('./pages/student/FollowUp')),
           { path: '*', element: <Navigate to="/" replace /> },
         ],
       },
@@ -35,7 +45,7 @@ const router = createBrowserRouter([
   },
 ]);
 
-const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } } });
+const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false } } });
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={qc}><RouterProvider router={router} /></QueryClientProvider>,
 );

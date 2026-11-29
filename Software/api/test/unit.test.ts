@@ -1,138 +1,147 @@
 import { describe, expect, it } from 'vitest';
+import { bedrockProvider, parseReply, payload } from '../src/ai/bedrock.js';
 import { recommend } from '../src/ai/index.js';
-import { rulesProvider } from '../src/ai/rules.js';
-import { dimConds, filtersSchema } from '../src/lib/filters.js';
-import { applyK } from '../src/lib/kanon.js';
-import { kpiSql } from '../src/lib/kpi.js';
-import { estado } from '../src/lib/semaforo.js';
-import { spearman } from '../src/lib/stats.js';
+import { rulesProvider, triggered } from '../src/ai/rules.js';
+import type { AiInput } from '../src/ai/types.js';
 import { allowed } from '../src/app.js';
-import { hashPassword, signToken, verifyPassword, verifyToken } from '../src/lib/auth.js';
+import { signToken, verifyToken } from '../src/lib/auth.js';
+import { canMove } from '../src/lib/bienestar.js';
+import { inlineParams } from '../src/lib/db.js';
+import { hidden } from '../src/lib/kanon.js';
+import { KPIS, kpiQuery } from '../src/lib/kpi.js';
+import { COUNT_MEASURES, MEASURES, validFor } from '../src/lib/model.js';
+import { estado, round2, type Umbral } from '../src/lib/semaforo.js';
+import { validateSelect } from '../src/lib/sqllab.js';
+import { spearman } from '../src/lib/stats.js';
+import { monday } from '../src/lib/student.js';
 
-const u = { umbral_bueno: 26, umbral_regular: 20 };
+const mayor: Umbral = { sentido: 'MAYOR', umbral_bueno: 26, umbral_regular: 20 };
+const menor: Umbral = { sentido: 'MENOR', umbral_bueno: 0.1, umbral_regular: 0.2 };
+
 describe('semáforo', () => {
-  it('respeta los límites exactos', () => {
-    expect(estado(26, u)).toBe('bueno');
-    expect(estado(25.99, u)).toBe('regular');
-    expect(estado(20, u)).toBe('regular');
-    expect(estado(19.99, u)).toBe('malo');
-    expect(estado(null, u)).toBeNull();
+  it('sentido MAYOR: límites exactos', () => {
+    expect([26, 25.99, 20, 19.99].map((v) => estado(v, mayor))).toEqual(['bueno', 'regular', 'regular', 'malo']);
+    expect(estado(null, mayor)).toBeNull();
   });
-  it('KPI-04 puede ser malo (< 1)', () => expect(estado(0.4, { umbral_bueno: 3, umbral_regular: 1 })).toBe('malo'));
-});
-
-describe('k-anonimato', () => {
-  it('oculta grupos con n < k y conserva los demás', () => {
-    const r = applyK([{ n: 4, valor: 3 }, { n: 5, valor: 4 }], 5);
-    expect(r[0]).toMatchObject({ valor: null, suppressed: true });
-    expect(r[1]).toMatchObject({ valor: 4 });
-    expect(r[1].suppressed).toBeUndefined();
+  it('sentido MENOR (KPI-08): menos de 0.10 bueno, 0.10 a 0.20 regular, más de 0.20 malo', () => {
+    expect([0.09, 0.1, 0.2, 0.21].map((v) => estado(v, menor))).toEqual(['bueno', 'regular', 'regular', 'malo']);
+  });
+  it('redondea a 2 decimales como DECIMAL(9,2)', () => {
+    expect(round2(19.995)).toBe(20);
+    expect(round2(-0.125)).toBe(-0.13);
+    expect(estado(19.994, mayor)).toBe('malo');
   });
 });
 
-describe('Spearman', () => {
-  it('monótona creciente = 1, decreciente = -1, con empates', () => {
-    expect(spearman([1, 2, 3, 4], [10, 20, 30, 400])).toBeCloseTo(1);
-    expect(spearman([1, 2, 3, 4], [4, 3, 2, 1])).toBeCloseTo(-1);
-    expect(spearman([1, 2, 2, 3], [1, 2, 2, 3])).toBeCloseTo(1);
-    expect(spearman([1, 1, 1], [1, 2, 3])).toBeNull();
+describe('KPI como cociente de dos medidas', () => {
+  const esperado: [string, string, string][] = [
+    ['KPI-01', 'PuntajeSWLS', 'NroEncuestas'], ['KPI-02', 'BalanceAfectivo', 'NroEncuestas'], ['KPI-03', 'PuntajeFlorecimiento', 'NroEncuestas'],
+    ['KPI-04', 'BienestarSuficiente', 'NroEncuestas'], ['KPI-05', 'HorasSemana', 'NroRegistrosSemana'], ['KPI-06', 'ValoracionInteraccion', 'NroInteracciones'],
+    ['KPI-07', 'DiasActividadFisica', 'NroRegistrosSemana'], ['KPI-08', 'AlertaBienestar', 'NroEncuestas'],
+    ['KPI-09', 'NroSeguimientosCerrados', 'NroSeguimientos'], ['KPI-10', 'NroRecomendacionesAplicadas', 'NroRecomendaciones'],
+  ];
+  it('hay exactamente 10 KPI con las fórmulas del informe', () => expect(KPIS.map((k) => [k.id, k.num, k.den])).toEqual(esperado));
+  it.each(KPIS)('$id: dos medidas del mismo hecho, con denominador de conteo', (d) => {
+    expect(MEASURES[d.num]).toBe(d.fact);
+    expect(MEASURES[d.den]).toBe(d.fact);
+    expect(COUNT_MEASURES).toContain(d.den);
+    const { sql } = kpiQuery(d, 'x', { periodo: '2026-II', ultima: 3, lang: 'es' }, null);
+    expect(sql).toContain(`SUM(h.${d.num}) * 1.0 / NULLIF(SUM(h.${d.den}), 0)`);
+    expect(sql).toContain("N'2026-II'");
+    expect(sql).not.toContain('@periodo');
+  });
+  it('son 20 medidas', () => expect(Object.keys(MEASURES)).toHaveLength(20));
+});
+
+describe('matriz medidas × dimensiones (Tabla 19)', () => {
+  it('las dimensiones comunes valen para todos los hechos y las propias solo para el suyo', () => {
+    expect(validFor('Escuela', 'recomendacion')).toBe(true);
+    expect(validFor('TipoVinculo', 'interaccion')).toBe(true);
+    expect(validFor('TipoVinculo', 'habito')).toBe(false);
+    expect(validFor('DominiosSuficientes', 'bienestar')).toBe(true);
+    expect(validFor('Actividad', 'bienestar')).toBe(false);
   });
 });
 
-describe('construcción de KPI', () => {
-  const f = filtersSchema.parse({});
-  it('KPI-01 promedia PuntajeSWLS', () => expect(kpiSql('KPI-01', f, 'none').sql).toContain('AVG(CAST(h.PuntajeSWLS AS FLOAT))'));
-  it('KPI-02 y KPI-04 usan el calendario completo con ISNULL(...,0)', () => {
-    for (const id of ['KPI-02', 'KPI-04'] as const) {
-      const s = kpiSql(id, f, 'none').sql;
-      expect(s).toContain('v_calendario');
-      expect(s).toContain('ISNULL(w.x, 0)');
-    }
+describe('utilidades', () => {
+  it('k-anonimato: oculta de 1 a k-1; 0 es sin datos', () => expect([0, 1, 4, 5].map((n) => hidden(n, 5))).toEqual([false, true, true, false]));
+  it('sustituye parámetros sin confundir prefijos y escapa comillas', () => {
+    expect(inlineParams('x = @s1 AND y = @s10', { s1: "O'Hara", s10: 7 })).toBe("x = N'O''Hara' AND y = 7");
   });
-  it('KPI-04 cuenta fechas distintas solo de actividad física', () => {
-    const s = kpiSql('KPI-04', f, 'none').sql;
-    expect(s).toContain('COUNT(DISTINCT h.KeyTiempo)');
-    expect(s).toContain('Actividad física');
-  });
-  it('los filtros viajan como parámetros, no concatenados', () => {
-    const p: Record<string, any> = {};
-    const c = dimConds(filtersSchema.parse({ escuela: "x'; DROP TABLE y;--", sexo: 'F' }), p);
-    expect(c.join(' ')).not.toContain('DROP');
-    expect(p.escuela).toContain('DROP');
+  it('lunes de la semana', () => expect(['2026-12-07', '2026-12-13', '2026-12-06'].map(monday)).toEqual(['2026-12-07', '2026-12-07', '2026-11-30']));
+  it('Spearman de una relación monótona es 1', () => expect(spearman([1, 2, 3, 4], [2, 4, 9, 20])).toBeCloseTo(1));
+  it('flujo de seguimiento: solo avanza', () => {
+    expect(canMove('ABIERTO', 'EN_CONTACTO')).toBe(true);
+    expect(canMove('ABIERTO', 'CERRADO')).toBe(true);
+    expect(canMove('DERIVADO', 'EN_CONTACTO')).toBe(false);
+    expect(canMove('CERRADO', 'ABIERTO')).toBe(false);
   });
 });
 
-describe('motor de recomendaciones (rules)', () => {
-  it('KPI-01 en rojo: la sugerencia de bienestar va primero', async () => {
-    const r = await rulesProvider.recommend({
-      lang: 'es',
-      kpis: [
-        { id: 'KPI-02', valor: 2, estado: 'malo' },
-        { id: 'KPI-01', valor: 18, estado: 'malo' },
-      ],
-    });
-    expect(r[0].kpi).toBe('KPI-01');
-    expect(r[0].text).toMatch(/oficina de bienestar/i);
+describe('laboratorio SQL', () => {
+  it('acepta SELECT y WITH sobre objetos permitidos', () => {
+    expect(() => validateSelect('SELECT TOP 5 * FROM Hecho_Bienestar;')).not.toThrow();
+    expect(() => validateSelect('WITH a AS (SELECT n = 1 FROM dbo.CONFIG_KPI), b AS (SELECT n FROM a) SELECT * FROM b -- delete\n')).not.toThrow();
+    expect(() => validateSelect("SELECT 'drop table; --' AS texto FROM DimTiempo")).not.toThrow();
   });
-  it('entrega entre 3 y 5 y respeta el idioma', async () => {
-    const r = await recommend(
-      {
-        lang: 'en',
-        kpis: [
-          { id: 'KPI-01', valor: 24, estado: 'regular' },
-          { id: 'KPI-02', valor: 7, estado: 'regular' },
-          { id: 'KPI-03', valor: 4.2, estado: 'bueno' },
-          { id: 'KPI-04', valor: 0.5, estado: 'malo' },
-        ],
-      },
-      'rules',
-    );
-    expect(r.recommendations.length).toBeGreaterThanOrEqual(3);
-    expect(r.recommendations.length).toBeLessThanOrEqual(5);
-    expect(r.recommendations[0].kpi).toBe('KPI-04');
-    expect(r.recommendations[0].text).toMatch(/physical/i);
+  it.each([
+    'DELETE FROM CONFIG_KPI', 'UPDATE CONFIG_KPI SET umbral_bueno = 1', 'SELECT 1; SELECT 2', 'SELECT * INTO x FROM DimTiempo',
+    'SELECT * FROM BienestarOLTP.dbo.ESTUDIANTE', 'SELECT * FROM sys.tables', 'SELECT * FROM v_hechoBienestar', 'EXEC usp_ETL_Completo',
+    "SELECT 1 /* ' */ ; DROP TABLE DimTiempo --'", "WAITFOR DELAY '00:01'", 'SELECT * FROM [AUDITORIA_ETL]',
+  ])('rechaza: %s', (s) => expect(() => validateSelect(s)).toThrow());
+});
+
+const input: AiInput = {
+  lang: 'es', alerta: true, seguimientoAbierto: true, dominiosSuficientes: 1, umbrales: { horas: 5, valoracion: 3, dias: 1, balance: 0 },
+  indicadores: [
+    { codigo: 'KPI-02', nombre: 'Balance', valor: -2, estado: 'malo', variacion: -1 },
+    { codigo: 'KPI-05', nombre: 'Horas', valor: 3, estado: 'malo', variacion: null },
+    { codigo: 'KPI-06', nombre: 'Calidad', valor: 4, estado: 'bueno', variacion: null },
+    { codigo: 'KPI-07', nombre: 'Días', valor: 0.5, estado: 'malo', variacion: null },
+  ],
+};
+
+describe('recomendaciones', () => {
+  it('reglas de la Tabla 25: apoyo, interacción, actividad y autocuidado', () => {
+    expect(triggered(input).map((r) => r.categoria)).toEqual(['APOYO', 'INTERACCION', 'ACTIVIDAD', 'AUTOCUIDADO']);
   });
-  it('si bedrock falla cae a rules', async () => {
-    const r = await recommend({ lang: 'es', kpis: [{ id: 'KPI-01', valor: 22, estado: 'regular' }] }, 'bedrock');
-    expect(r.provider).toBe('rules');
-    expect(r.fallback).toBe(true);
+  it('sin condiciones no genera automáticas, pero el proveedor entrega al menos 3', async () => {
+    const ok: AiInput = { ...input, alerta: false, seguimientoAbierto: false, indicadores: input.indicadores.map((i) => ({ ...i, valor: 10 })) };
+    expect(triggered(ok)).toEqual([]);
+    expect(await rulesProvider.recommend(ok)).toHaveLength(3);
+  });
+  it('la carga para la IA solo contiene el estado de los indicadores', () => {
+    const p = payload({ ...input, ...({ cod_estudiante: 1001, correo: 'a@b.c' } as object) });
+    expect(Object.keys(p).sort()).toEqual(['alerta', 'dominiosSuficientes', 'idioma', 'indicadores']);
+    expect(JSON.stringify(p)).not.toMatch(/cod_estudiante|correo|1001/);
+  });
+  it('valida la respuesta del modelo', () => {
+    expect(parseReply('texto [{"categoria":"APOYO","indicador":"KPI-08","texto":"Acude a bienestar."}]')).toHaveLength(1);
+    expect(() => parseReply('[{"categoria":"OTRA","indicador":"x","texto":"abcdef"}]')).toThrow();
+  });
+  it('si Bedrock falla se usan las reglas y el origen queda como REGLA', async () => {
+    await expect(bedrockProvider.recommend(input)).rejects.toThrow();
+    expect(await recommend(input, 'bedrock')).toMatchObject({ provider: 'rules', origen: 'REGLA', fallback: true });
   });
 });
 
-describe('autenticación', () => {
-  it('el token firmado se verifica y conserva rol y código', () => {
-    const t = signToken({ sub: '202600002', rol: 'estudiante', cod: 202600002 });
-    expect(verifyToken(t)).toMatchObject({ sub: '202600002', rol: 'estudiante', cod: 202600002 });
+describe('sesión y permisos', () => {
+  it('rechaza tokens alterados o vencidos', () => {
+    const t = signToken({ uid: 1, sub: 'a@demo.edu', rol: 'ESTUDIANTE', cod: 1001 });
+    expect(verifyToken(t)?.cod).toBe(1001);
+    expect(verifyToken(t.slice(0, -4) + 'AAAA')).toBeNull();
+    expect(verifyToken(signToken({ uid: 1, sub: 'a@demo.edu', rol: 'ADMIN' }, -10))).toBeNull();
   });
-  it('rechaza tokens alterados, vencidos o ajenos', () => {
-    const t = signToken({ sub: 'x', rol: 'estudiante', cod: 1 });
-    const [h, , sig] = t.split('.');
-    const forged = `${h}.${Buffer.from(JSON.stringify({ sub: 'x', rol: 'bienestar', exp: 9999999999 })).toString('base64url')}.${sig}`;
-    expect(verifyToken(forged)).toBeNull();
-    expect(verifyToken(signToken({ sub: 'x', rol: 'bienestar' }, -10))).toBeNull();
-    expect(verifyToken('basura')).toBeNull();
-    expect(verifyToken(undefined)).toBeNull();
-  });
-  it('scrypt: la contraseña correcta valida y la incorrecta no', async () => {
-    const h = await hashPassword('Clave#123');
-    expect(h.startsWith('scrypt$')).toBe(true);
-    expect(await verifyPassword('Clave#123', h)).toBe(true);
-    expect(await verifyPassword('otra', h)).toBe(false);
-  });
-});
-
-describe('permisos por rol', () => {
-  it('el estudiante solo accede a lo suyo y a agregados anónimos', () => {
-    expect(allowed('estudiante', 'GET', '/api/me')).toBe(true);
-    expect(allowed('estudiante', 'POST', '/api/log/survey')).toBe(true);
-    expect(allowed('estudiante', 'GET', '/api/kpis')).toBe(true);
-    for (const [m, p] of [['GET', '/api/reports/1'], ['POST', '/api/explore'], ['GET', '/api/drivers'], ['POST', '/api/etl/run'], ['GET', '/api/etl/runs'], ['GET', '/api/dq']])
-      expect(allowed('estudiante', m, p), `${m} ${p}`).toBe(false);
-  });
-  it('bienestar ve todo el panel pero no datos individuales ni escribe registros', () => {
-    for (const [m, p] of [['GET', '/api/kpis'], ['GET', '/api/reports/3'], ['POST', '/api/explore'], ['GET', '/api/drivers'], ['POST', '/api/etl/run'], ['GET', '/api/dq']])
-      expect(allowed('bienestar', m, p), `${m} ${p}`).toBe(true);
-    for (const [m, p] of [['GET', '/api/me'], ['POST', '/api/log/survey'], ['POST', '/api/log/interaction'], ['POST', '/api/log/activity']])
-      expect(allowed('bienestar', m, p), `${m} ${p}`).toBe(false);
+  it('matriz de permisos', () => {
+    expect(allowed('ESTUDIANTE', 'GET', '/api/kpis')).toBe(false);
+    expect(allowed('ESTUDIANTE', 'POST', '/api/sql')).toBe(false);
+    expect(allowed('ESTUDIANTE', 'PATCH', '/api/seguimientos/3')).toBe(false);
+    expect(allowed('BIENESTAR', 'PATCH', '/api/seguimientos/3')).toBe(true);
+    expect(allowed('BIENESTAR', 'GET', '/api/mis-resultados')).toBe(false);
+    expect(allowed('BIENESTAR', 'PATCH', '/api/recomendaciones')).toBe(false);
+    expect(allowed('ADMIN', 'GET', '/api/seguimientos')).toBe(false);
+    expect(allowed('ADMIN', 'PUT', '/api/config/kpi')).toBe(false);
+    expect(allowed('ADMIN', 'POST', '/api/sql')).toBe(true);
+    expect(allowed('BIENESTAR', 'DELETE', '/api/kpis')).toBe(false);
   });
 });

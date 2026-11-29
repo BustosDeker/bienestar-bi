@@ -9,8 +9,9 @@
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test",
-    "capturas": "playwright test e2e/capturas.spec.ts --project=desktop"
+    "e2e": "playwright test e2e/flows.spec.ts",
+    "capturas": "playwright test e2e/capturas.spec.ts",
+    "i18n": "python scripts/i18n.py"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.1.0",

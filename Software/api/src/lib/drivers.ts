@@ -1,100 +1,104 @@
-import { query, martPool, type Params } from './db.js';
-import { dimConds, where, type Filters } from './filters.js';
-import { applyK } from './kanon.js';
+/** Drivers: asociaciones descriptivas entre hábitos y satisfacción con la vida. Correlación no es causalidad. */
+import { config } from '../config.js';
+import { martPool, query, showSql, type Params } from './db.js';
+import { baseConds, where, type Filters } from './filters.js';
+import { hidden } from './kanon.js';
+import { defaults, type Resolved } from './kpi.js';
+import { CLOSED_WEEK, fromFact } from './model.js';
 import { spearman } from './stats.js';
 
-export const DRIVER_VARS = ['HorasSignificativas', 'ValoracionInteraccion', 'DiasActividad', 'MinutosActividad', 'PuntajeSWLS', 'VariacionPuntajeSWLS'] as const;
+export const DRIVER_VARS = ['HorasSemana', 'ValoracionInteraccion', 'DiasActividadFisica', 'MinutosActividad', 'PuntajeSWLS'] as const;
 
-const SWLS_CTES = `swls AS (
-  SELECT h.KeyEstudiante, AVG(CAST(h.PuntajeSWLS AS FLOAT)) AS swls
-  FROM Hecho_Bienestar h GROUP BY h.KeyEstudiante),
-sv AS (
-  SELECT KeyEstudiante, v = MAX(CASE WHEN rd = 1 THEN p END) - MAX(CASE WHEN ra = 1 THEN p END)
-  FROM (SELECT h.KeyEstudiante, p = h.PuntajeSWLS,
-          ra = ROW_NUMBER() OVER (PARTITION BY h.KeyEstudiante ORDER BY dt.OlaMedicion),
-          rd = ROW_NUMBER() OVER (PARTITION BY h.KeyEstudiante ORDER BY dt.OlaMedicion DESC),
-          c = COUNT(*) OVER (PARTITION BY h.KeyEstudiante)
-        FROM Hecho_Bienestar h JOIN DimTiempo dt ON dt.KeyTiempo = h.KeyTiempo) q
-  WHERE c >= 2 GROUP BY KeyEstudiante)`;
+/** SWLS promedio de cada estudiante en el periodo. */
+const swlsCte = (conds: string[]) => `swls AS (
+  SELECT h.KeyEstudiante, swls = AVG(h.PuntajeSWLS * 1.0)
+  FROM ${fromFact('bienestar')}
+  ${where(conds)}
+  GROUP BY h.KeyEstudiante)`;
 
-function ranking(kind: 'vinculo' | 'actividad', f: Filters) {
+/** Ranking: por grupo, SWLS de la mitad de estudiantes con más tiempo semanal menos el de la mitad con menos. */
+function ranking(kind: 'vinculo' | 'actividad', f: Resolved) {
   const p: Params = {};
-  const c = dimConds(f, p);
+  const conds = baseConds(f, p);
   const isV = kind === 'vinculo';
-  const grupo = isV ? 'di.TipoVinculo' : 'da.Actividad';
-  const medida = isV ? 'SUM(h.HorasSignificativas)' : 'SUM(CAST(h.MinutosActividad AS FLOAT))';
-  const val = isV ? 'AVG(h.ValoracionInteraccion)' : 'CAST(NULL AS FLOAT)';
-  const from = isV
-    ? 'Hecho_Interaccion h JOIN DimInteraccionSocial di ON di.KeyInteraccion = h.KeyInteraccion'
-    : 'Hecho_Actividad h JOIN DimActividad da ON da.KeyActividad = h.KeyActividad';
-  const sql = `-- Drivers (${kind}): ranking descriptivo; difSWLS = SWLS medio de la mitad con mas ${isV ? 'horas' : 'minutos'} menos la mitad con menos
-WITH ${SWLS_CTES},
+  const grupo = isV ? 'i.TipoVinculo' : 'a.Actividad';
+  const medida = isV ? 'HorasSignificativas' : 'MinutosActividad';
+  const sql = `-- Drivers (${isV ? 'vínculos' : 'actividades'}): ranking descriptivo
+WITH ${swlsCte(conds)},
+semanas AS (
+  SELECT h.KeyEstudiante, n = SUM(h.NroRegistrosSemana)
+  FROM ${fromFact('habito')}
+  ${where(conds)}
+  GROUP BY h.KeyEstudiante),
 x AS (
-  SELECT h.KeyEstudiante, grupo = ${grupo}, cantidad = ${medida}, val = ${val}
-  FROM ${from}
-  JOIN DimEstudiante de ON de.KeyEstudiante = h.KeyEstudiante
-  JOIN DimProgramaAcademico dp ON dp.KeyPrograma = h.KeyPrograma
-  ${where(c)}
+  SELECT h.KeyEstudiante, grupo = ${grupo}, total = SUM(h.${medida} * 1.0)
+  FROM ${fromFact(isV ? 'interaccion' : 'actividad')}
+  ${where([...conds, CLOSED_WEEK])}
   GROUP BY h.KeyEstudiante, ${grupo}),
-y AS (
-  SELECT x.*, s.swls, v.v, mitad = NTILE(2) OVER (PARTITION BY x.grupo ORDER BY x.cantidad)
-  FROM x JOIN swls s ON s.KeyEstudiante = x.KeyEstudiante
-  LEFT JOIN sv v ON v.KeyEstudiante = x.KeyEstudiante),
-sem AS (SELECT COUNT(DISTINCT InicioSemana) AS n FROM v_calendario)
-SELECT grupo, n = COUNT(*),
-  valoracion = AVG(val),
-  cantidadSemanal = AVG(cantidad) / MAX(sem.n),
-  variacionSWLS = AVG(v),
-  difSWLS = AVG(CASE WHEN mitad = 2 THEN swls END) - AVG(CASE WHEN mitad = 1 THEN swls END)
-FROM y CROSS JOIN sem
-GROUP BY grupo ORDER BY difSWLS DESC`;
+base AS (   -- todos los estudiantes con semanas, tengan o no registros del grupo (0)
+  SELECT g.grupo, s.KeyEstudiante, porSemana = ISNULL(x.total, 0) / s.n, w.swls
+  FROM semanas s
+  CROSS JOIN (SELECT DISTINCT grupo FROM x) g
+  JOIN swls w ON w.KeyEstudiante = s.KeyEstudiante
+  LEFT JOIN x ON x.KeyEstudiante = s.KeyEstudiante AND x.grupo = g.grupo),
+y AS (SELECT *, mitad = NTILE(2) OVER (PARTITION BY grupo ORDER BY porSemana, KeyEstudiante) FROM base)
+SELECT grupo, n = COUNT(*), porSemana = CAST(AVG(porSemana) AS DECIMAL(9,2)),
+  swlsMas = CAST(AVG(CASE WHEN mitad = 2 THEN swls END) AS DECIMAL(9,2)),
+  swlsMenos = CAST(AVG(CASE WHEN mitad = 1 THEN swls END) AS DECIMAL(9,2)),
+  difSWLS = CAST(AVG(CASE WHEN mitad = 2 THEN swls END) - AVG(CASE WHEN mitad = 1 THEN swls END) AS DECIMAL(9,2))
+FROM y
+GROUP BY grupo
+ORDER BY difSWLS DESC`;
   return { sql, p };
 }
 
-export async function drivers(f: Filters) {
-  const rv = ranking('vinculo', f);
-  const ra = ranking('actividad', f);
+function perStudent(f: Resolved) {
   const p: Params = {};
-  const c = dimConds(f, p);
-  const studentSql = `-- Drivers: base a nivel estudiante (para Spearman y dispersión)
-WITH ${SWLS_CTES},
-sem AS (SELECT COUNT(DISTINCT InicioSemana) AS n FROM v_calendario),
-hi AS (SELECT KeyEstudiante, horas = SUM(HorasSignificativas), val = AVG(ValoracionInteraccion) FROM Hecho_Interaccion GROUP BY KeyEstudiante),
-ha AS (
-  SELECT h.KeyEstudiante, dias = COUNT(DISTINCT h.KeyTiempo), minutos = SUM(CAST(h.MinutosActividad AS FLOAT))
-  FROM Hecho_Actividad h JOIN DimActividad da ON da.KeyActividad = h.KeyActividad
+  const conds = baseConds(f, p);
+  const sql = `-- Drivers: una fila por estudiante para la correlación de Spearman
+WITH ${swlsCte(conds)},
+hab AS (
+  SELECT h.KeyEstudiante, HorasSemana = SUM(h.HorasSemana) / SUM(h.NroRegistrosSemana),
+         DiasActividadFisica = SUM(h.DiasActividadFisica * 1.0) / SUM(h.NroRegistrosSemana), semanas = SUM(h.NroRegistrosSemana)
+  FROM ${fromFact('habito')}
+  ${where(conds)}
+  GROUP BY h.KeyEstudiante),
+val AS (
+  SELECT h.KeyEstudiante, ValoracionInteraccion = SUM(h.ValoracionInteraccion * 1.0) / SUM(h.NroInteracciones)
+  FROM ${fromFact('interaccion')}
+  ${where(conds)}
+  GROUP BY h.KeyEstudiante),
+mins AS (
+  SELECT h.KeyEstudiante, total = SUM(h.MinutosActividad * 1.0)
+  FROM ${fromFact('actividad')}
+  ${where([...conds, CLOSED_WEEK])}
   GROUP BY h.KeyEstudiante)
-SELECT de.KeyEstudiante,
-  HorasSignificativas = hi.horas / sem.n, ValoracionInteraccion = hi.val,
-  DiasActividad = CAST(ISNULL(ha.dias, 0) AS FLOAT) / sem.n, MinutosActividad = ISNULL(ha.minutos, 0) / sem.n,
-  PuntajeSWLS = s.swls, VariacionPuntajeSWLS = v.v
-FROM DimEstudiante de
-JOIN v_estudiante_programa ep ON ep.KeyEstudiante = de.KeyEstudiante
-JOIN DimProgramaAcademico dp ON dp.KeyPrograma = ep.KeyPrograma
-CROSS JOIN sem
-JOIN swls s ON s.KeyEstudiante = de.KeyEstudiante
-JOIN hi ON hi.KeyEstudiante = de.KeyEstudiante
-LEFT JOIN ha ON ha.KeyEstudiante = de.KeyEstudiante
-LEFT JOIN sv v ON v.KeyEstudiante = de.KeyEstudiante
-${where(c)}`;
-  const [a, b, s] = await Promise.all([query(martPool, rv.sql, rv.p), query(martPool, ra.sql, ra.p), query(martPool, studentSql, p)]);
-  const students = s.rows.map((r) => Object.fromEntries(DRIVER_VARS.map((k) => [k, r[k] === null ? null : Number(r[k])])) as Record<(typeof DRIVER_VARS)[number], number | null>);
-  const n = students.length;
-  const suppressed = n < f.k;
-  const matrix = DRIVER_VARS.map((x) =>
-    DRIVER_VARS.map((y) => {
-      if (suppressed) return null;
-      const pairs = students.filter((r) => r[x] !== null && r[y] !== null);
-      return spearman(pairs.map((r) => r[x]!), pairs.map((r) => r[y]!));
-    }),
-  );
-  const num = (r: any, keys: string[]) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, r[k] === null ? null : Number(r[k])])) });
-  const keys = ['valoracion', 'cantidadSemanal', 'variacionSWLS', 'difSWLS'];
+SELECT hab.HorasSemana, val.ValoracionInteraccion, hab.DiasActividadFisica,
+       MinutosActividad = ISNULL(mins.total, 0) / hab.semanas, PuntajeSWLS = swls.swls
+FROM swls
+JOIN hab ON hab.KeyEstudiante = swls.KeyEstudiante
+LEFT JOIN val ON val.KeyEstudiante = swls.KeyEstudiante
+LEFT JOIN mins ON mins.KeyEstudiante = swls.KeyEstudiante`;
+  return { sql, p };
+}
+
+export async function drivers(filters: Filters) {
+  const f = await defaults(filters);
+  const v = ranking('vinculo', f), a = ranking('actividad', f), s = perStudent(f);
+  const [vinculos, actividades, students] = await Promise.all([
+    query<any>(martPool, v.sql, v.p), query<any>(martPool, a.sql, a.p), query<any>(martPool, s.sql, s.p),
+  ]);
+  const small = students.length < config.k;
+  const matrix = DRIVER_VARS.map((x) => DRIVER_VARS.map((y) => {
+    if (small) return null;
+    const pairs = students.filter((r) => r[x] !== null && r[y] !== null);
+    const rho = spearman(pairs.map((r) => r[x]), pairs.map((r) => r[y]));
+    return rho === null ? null : Math.round(rho * 1000) / 1000;
+  }));
+  const safe = (rows: any[]) => rows.filter((r) => !hidden(r.n, config.k));
   return {
-    n, suppressed, k: f.k, vars: DRIVER_VARS, matrix,
-    vinculos: applyK(a.rows.map((r) => num(r, keys)), f.k, 'n', keys),
-    actividades: applyK(b.rows.map((r) => num(r, keys)), f.k, 'n', keys),
-    scatter: suppressed ? [] : students.filter((r) => r.HorasSignificativas !== null).map((r) => ({ x: r.HorasSignificativas, y: r.PuntajeSWLS, d: r.DiasActividad })),
-    queries: [{ label: 'Vínculos', sql: a.sql, ms: a.ms }, { label: 'Actividades', sql: b.sql, ms: b.ms }, { label: 'Base estudiante', sql: s.sql, ms: s.ms }],
+    periodo: f.periodo, n: students.length, suppressed: small, vars: DRIVER_VARS, matrix,
+    vinculos: safe(vinculos), actividades: safe(actividades),
+    sql: [showSql(v.sql, v.p), showSql(a.sql, a.p), showSql(s.sql, s.p)],
   };
 }

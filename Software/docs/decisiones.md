@@ -1,27 +1,43 @@
-# Decisiones que se apartan del prompt (o lo precisan)
+# Decisiones y correcciones
 
-| # | Decisión | Razón |
-|---|---|---|
-| 1 | Usuario extra `bienestar_etl` (db_owner en el Mart, lectura en el OLTP). | El ETL escribe en el Mart y lee el OLTP; no cabe en los mínimos privilegios de `bienestar_api`. |
-| 2 | "Semana observada" = semana (`InicioSemana`) con al menos un registro de interacción o actividad; el calendario de KPI-02/04 es DimEstudiante × semanas observadas. | Evita deflactar los promedios con semanas en que el sistema aún no tenía datos (p. ej. fin del periodo) y mantiene alcanzable el estado "Malo". |
-| 3 | `DimTiempo` se carga con el calendario completo de los periodos con olas (no solo fechas con datos). | Permite contar semanas/días con 0 actividad. |
-| 4 | Encuestas fuera de ola o incompletas se rechazan en `usp_ETL_Hechos`; actividades < 10 min se descartan y se cuentan como rechazadas. | Reglas de calidad del informe. |
-| 5 | KPI-03 es promedio de promedios por (estudiante, día, tipo), sin ponderar por n° de registros. | No se agrega columna al hecho para respetar los nombres del informe. |
-| 6 | Imagen `mssql/server` también usada para el contenedor de inicialización. | El `sqlcmd` de `mssql-tools` no soporta `-f 65001` (tildes). |
-| 7 | Seed solo con la matrícula 2026-II (un periodo). | Un único periodo con olas definido en el informe. |
-| 8 | SQL Server en Docker publicado en el puerto **14330** (no 1433). | En el equipo de desarrollo ya había un SQL Server de Windows escuchando 1433 y interceptaba la conexión. |
-| 9 | Las contraseñas con `#` van entre comillas en los `.env`. | `dotenv` trata `#` como comentario y truncaba la contraseña. |
-| 10 | Accent teal con dos tonos: `#0F9D8A` para gráficos y rellenos, `#0B7A6B` (`--accent-strong`) para texto y botones en modo claro; igual con los textos del semáforo (`--good-text`, etc.). | `#0F9D8A` sobre blanco da ~3,5:1, por debajo de AA para texto pequeño (4,5:1). Los colores de series siguen los valores del prompt. |
-| 11 | Ola de las semanas (`v_semana_ola`): la ola n abarca desde su primer día hasta antes de la ola n+1. KPI-02/03/04 por ola usan ese segmento; KPI-01 usa la ola de la encuesta. | Las olas son ventanas de 2 semanas pero los registros son semanales; hace falta un criterio para filtrar KPI semanales por ola. |
-| 12 | Medidas del Explorador `HorasSignificativas`, `MinutosActividad` y `DiasActividad` se muestran **por estudiante y semana** (dividido entre semanas distintas del grupo). | Comparable con KPI-02/04 y consistente al agrupar por mes, semana o día. |
-| 13 | Los 12 primeros estudiantes del seed no tienen la ola 3 (diciembre) respondida. | Permite registrar una encuesta real desde «Mi bienestar» en la demostración. |
-| 15 | «Exportar a PDF» usa la impresión del navegador (`@media print`). | Evita una dependencia pesada y mantiene el estilo; el PDF resultante es el que genera el navegador. |
-| 16 | Los 7 reportes se diseñaron a partir de los títulos del prompt, sin tener el informe Word. | «Validado contra el diseño» compara columnas esperadas de mi diseño; debe contrastarse con el informe real. |
-| 14 | Inicio de sesión real con **2 roles** (Bienestar y Estudiante), cada uno con sus módulos; se eliminó el rol Docente y el selector de rol de demostración. | Petición del usuario. Sesión JWT en cookie httpOnly; contraseñas con scrypt; permisos aplicados también en la API. |
-| 15 | Se añadió la tabla `USUARIO` al OLTP (19.ª tabla) y 361 cuentas de demostración (1 de Bienestar y 1 por estudiante). | La autenticación necesita almacenar credenciales; no es parte del modelo del informe. |
-| 16 | Bienestar no ve datos individuales: `/api/me` y `/api/log/*` son solo del estudiante. | Privacidad: el panel de gestión trabaja con agregados. |
-| 17 | Se eliminaron de la interfaz y de la API: «Ver consulta SQL», el SQL de reportes/explorador/drivers/calidad, el Laboratorio SQL (`/api/sql*`, `/api/kpis/:id/sql`, usuario `bienestar_sqllab`) y el módulo Evidencia. | Petición del usuario: la app solo muestra información; la demostración con SQL se hace en SSMS con `Datos/05_kpi_queries.sql`. |
-| 18 | Se eliminó el modo presentación y el buscador pasó a la barra superior. | Petición del usuario (poca utilidad; mejor ubicación). |
-| 19 | Sin conexión con la API la web entra en **modo demostración** como Bienestar con JSON estático (solo lectura). | Requisito del prompt de datos de ejemplo siempre disponibles; sin API no hay forma de autenticar. |
-| 20 | Se eliminó el tour de bienvenida. «Ajustes» y «Cerrar sesión» pasaron a un menú desplegable del perfil (nombre del usuario) y «Ajustes» salió del menú lateral. | Petición del usuario: ahorrar espacio en la barra y el menú. |
-| 21 | El buscador de la barra superior es un campo de texto con resultados desplegables (antes un botón que abría una paleta modal); se quitó el rótulo «Ctrl K» y el atajo `Ctrl/⌘+K` solo enfoca el campo. | Petición del usuario. |
+## Correcciones al script base (`Datos_Scripts_Base.sql`)
+
+No se cambió ningún nombre de tabla, columna ni medida.
+
+| # | Archivo | Problema | Corrección |
+|---|---|---|---|
+| C1 | todos | Sin `QUOTED_IDENTIFIER ON` (valor por defecto de `sqlcmd`) falla el índice filtrado de `DimTiempo` y en cadena los KPI. Comprobado ejecutando el script original. | `SET QUOTED_IDENTIFIER ON` en cada archivo y `sqlcmd -I`. |
+| C2 | 03 | Un seguimiento o recomendación con fecha fuera del periodo no tenía fila en `DimTiempo` y el hecho se perdía. | `v_datosTiempo` incluye esas fechas. |
+| C3 | 04 | `Hecho_Bienestar` solo insertaba: cambiar reglas y re-ejecutar el ETL no recalculaba alertas ni suficiencia. | `UPDATE` de nivel, suficiencia, alerta y variación. |
+| C4 | 05 | `vw_KPI_Acompanamiento` perdía el KPI-10 de escuelas sin seguimientos (`LEFT JOIN`). | `FULL JOIN`. Se añade la vista `vw_Calendario`. |
+| C5 | 06 | `usp_GenerarSeguimiento` abría un seguimiento por encuesta; el informe (Tablas 11, 20 y 22 y Reporte 8) indica uno por regla cumplida. **El listado SQL del informe todavía muestra la versión anterior.** | Uno por regla (`UNIQUE (id_encuesta, id_regla)`). |
+| C6 | 06 | Quien retiraba el consentimiento seguía contando por su registro anterior. | Solo vale el consentimiento más reciente. |
+| C7 | 06 | La fecha de apertura era siempre la del sistema. | Parámetro opcional `@hoy`. |
+| C8 | 04 | Los `MERGE` de estado actualizaban todas las filas y la auditoría las contaba como cambios. | Solo se actualiza lo que cambió. |
+
+## Decisiones de análisis
+
+| Tema | Decisión |
+|---|---|
+| Alcance por defecto | KPI de la encuesta (01–04 y 08): última medición, como los reportes 1 y 6. KPI de hábitos y acompañamiento (05–07, 09, 10): todo el periodo. El filtro de medición se aplica a todos. |
+| Medición de un hábito | La ola con la que termina el tramo (lo vivido antes de responder). |
+| Medición de un seguimiento o recomendación | La última ola iniciada en su fecha. |
+| Reportes 3 y 4 (drill-across) | El numerador solo toma semanas cerradas, igual que el denominador; así el total del reporte 3 coincide con el KPI-05 y el reporte 5. |
+| Reporte 2 | La variación es la diferencia de promedios entre las dos últimas mediciones (nota del informe). La media individual de `VariacionPuntajeSWLS` aparece al pasar el cursor. |
+| Decimales | Dos en todos los KPI y reportes, para que el mismo dato se lea igual en el resumen, el reporte y la consulta. |
+| k-anonimato | k = 5 fijo en el servidor. |
+| Reglas de recomendación | Los umbrales de la Tabla 25 se leen de `CONFIG_KPI` (regular de KPI-05, 06 y 07) y de `SUF_AFECTO`. |
+| Origen de una recomendación | `IA` solo si la redactó Bedrock; con el proveedor `rules` (o si Bedrock falla) se guarda `REGLA`. |
+| Cierre semanal | Se cierra desde el domingo; una semana cerrada ya no admite registros. |
+
+## Decisiones de aplicación
+
+| Tema | Decisión |
+|---|---|
+| Acceso | Correo de `USUARIO` + selector de perfil, sin contraseña (el modelo de 25 tablas no guarda contraseñas). Sustituye el inicio de sesión con contraseña de la versión anterior. |
+| Docente | Rol `ADMIN`: solo agregados, ETL y laboratorio; sin seguimientos individuales ni cambios de reglas. |
+| Funciones que vuelven | «Ver consulta SQL», Laboratorio SQL y Evidencia se habían quitado a pedido; la especificación nueva los exige. |
+| Funciones retiradas | Coach de IA como página aparte (ahora recomendaciones del estudiante), modo demostración sin API, densidad y selector de k en Ajustes, filtros de sexo y edad en la barra (disponibles como segmentadores en el Explorador). |
+| Interfaz | Componentes propios sobre Radix y Tailwind (estilo shadcn/ui, sin su generador). Minigráficos en SVG. |
+| Configuración | El usuario de la API puede actualizar solo `REGLA_BIENESTAR.valor` y los umbrales de `CONFIG_KPI` (excepción al «solo lectura» del mart). |
+| Semilla | Fechada en 2026-II con «hoy» = 7-dic-2026; los estados de seguimientos se reparten en `seed/02_seed_acompanamiento.sql` después de que el procedimiento los abra. |

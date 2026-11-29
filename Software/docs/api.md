@@ -1,35 +1,35 @@
-# API (contrato)
+# API
 
-Base: `http://localhost:8787/api`. JSON en todas las respuestas. Errores: `{"error": "..."}` con 400 (validación, con `detalles`), 403 (rol), 404, 409 (duplicado), 422 (regla de negocio), 429 (límite de tasa) o 500.
+Base `http://localhost:8787`. JSON; sesión en cookie. Roles: **E** estudiante, **B** bienestar, **D** docente (`ADMIN`).
+Filtros comunes (query): `periodo`, `ola` (1–3), `facultad`, `escuela`, `lang` (`es`/`en`).
 
-**Autenticación:** todas las rutas, salvo `POST /api/auth/login` y `GET /api/health`, exigen la cookie de sesión `session` (httpOnly, SameSite=Strict) que entrega el login. Sin sesión: 401; con rol insuficiente: 403.
+| Método y ruta | Roles | Descripción |
+|---|---|---|
+| `POST /api/auth/login` `{correo, rol}` | público | Ingreso de demostración |
+| `GET /api/auth/me`, `POST /api/auth/logout` | E B D | Sesión |
+| `GET /api/health` | público | Estado |
+| `GET /api/meta` | E B D | Catálogos, olas, KPI, medidas, dimensiones, jerarquías |
+| `GET /api/kpis` | B D | Los 10 KPI con semáforo, variación, series y escuela × medición |
+| `GET /api/kpis/:id/sql` | B D | Consulta que demuestra el KPI |
+| `GET /api/reports/:n` (1–8) | B D | Reporte con bloques, filas, celdas y su SQL |
+| `POST /api/explore` `{measure, denominator, rows, cols, slicers, filters}` | B D | Explorador; 422 si el cruce no es válido |
+| `GET /api/explore/values?dim=` | B D | Valores de una dimensión |
+| `GET /api/drivers` | B D | Rankings y correlación de Spearman |
+| `GET /api/seguimientos?estado=&escuela=` | B | Solo con consentimiento vigente |
+| `PATCH /api/seguimientos/:id` `{estado, observacion, id_responsable, fecha_cierre}` | B | Solo avanza de estado |
+| `POST /api/seguimientos/generar` | B | `usp_GenerarSeguimiento` |
+| `GET /api/recomendaciones` | E: propias · B D: agregado + KPI-10 | |
+| `PATCH /api/recomendaciones` `{id_recomendacion, estado}` | E | Solo las propias |
+| `POST /api/recomendaciones/generar` | E | Recomendaciones por regla |
+| `POST /api/ai/recommend` | E | Proveedor `rules` o `bedrock`; guarda el resultado |
+| `GET/POST /api/consentimiento` | E | Texto y registro `{acepta_seguimiento}` |
+| `GET/POST /api/encuesta` `{respuestas: [{id_item, valor}] × 25}` | E | Formulario y envío |
+| `POST /api/interaccion` · `POST /api/actividad` | E | Registros (semana abierta, fecha no futura) |
+| `GET /api/semana` · `POST /api/semana/cerrar` `{semana_inicio}` | E | Semanas y cierre |
+| `GET /api/mis-resultados` | E | Puntajes, hábitos, semáforo, seguimientos |
+| `GET /api/config/reglas` · `PUT` | B D · B | `REGLA_BIENESTAR` |
+| `GET /api/config/kpi` · `PUT` | B D · B | `CONFIG_KPI` |
+| `POST /api/etl/run` · `GET /api/etl/runs` · `GET /api/dq` | B D | ETL, auditoría y calidad |
+| `POST /api/sql` `{sql}` · `GET /api/sql/examples` | B D | Un `SELECT` sobre el mart (500 filas, 8 s) |
 
-## Filtros comunes (query string)
-`facultad`, `escuela`, `sexo` (F/M), `rangoEdad`, `ola` (1 a 3), `k` (1 a 50, por defecto 5). Los filtros viajan como **parámetros** SQL (nunca concatenados). Los grupos con menos de `k` estudiantes devuelven `valor: null` y `suppressed: true`.
-
-| Método y ruta | Descripción |
-|---|---|
-| `GET /api/health` | Estado (público) |
-| `POST /api/auth/login` | `{username, password}` → establece la cookie de sesión; `{username, rol, cod_estudiante}` (público; 10 intentos/min/IP) |
-| `POST /api/auth/logout` · `GET /api/auth/me` | Cierra la sesión · devuelve la sesión actual |
-| `GET /api/meta` | Catálogos, olas, jerarquías, medidas, dimensiones, umbrales (CONFIG_KPI) y estudiantes de demostración |
-| `GET /api/kpis?filtros` | 4 KPI: `valor`, `n`, `estado`, `umbral`, `variacion`, `byOla`, `series` |
-| `GET /api/reports/:n?filtros` | Reporte 1 a 7: `columns`, `rows`, `sql`, `ms`, `validated` |
-| `POST /api/explore` | `{measure, rows[≤3], cols[≤2], filters, slicers{dim:[v]}, drill{dim:v}}` → filas por dimensión con `valor` y `n` |
-| `GET /api/drivers?filtros` | Ranking de vínculos y actividades, matriz de Spearman, dispersión |
-| `POST /api/log/survey` (**estudiante**) | `{fecha?, respuestas:[5 enteros 1..7]}`; el estudiante sale de la sesión; busca la ola por fecha (422 si no hay), 409 si ya existe |
-| `POST /api/log/interaction` (**estudiante**) | `{id_vinculo, id_modalidad, fecha?, duracion_horas (0..24], valoracion 1..5}` |
-| `POST /api/log/activity` (**estudiante**) | `{id_actividad, fecha?, duracion_min 1..600}` |
-| `GET /api/me` (**estudiante**) | Encuestas, últimos registros, racha y valores personales del estudiante de la sesión |
-| `POST /api/ai/recommend` | `{lang: es|en, kpis:[{id, valor, estado}]}` → 3 a 5 recomendaciones y `provider`/`fallback` |
-| `POST /api/etl/run` (**bienestar**) | Ejecuta `usp_ETL_Dimensiones` y `usp_ETL_Hechos` |
-| `GET /api/etl/runs?limit` | Historial de `AUDITORIA_ETL` |
-| `GET /api/dq` | Reglas de calidad sobre el OLTP (9 reglas) |
-
-Las vistas de grupo leen solo del Data Mart. Las escrituras van únicamente al OLTP (`ENCUESTA_BIENESTAR`, `RESPUESTA_SWLS`, `REGISTRO_INTERACCION`, `REGISTRO_ACTIVIDAD`).
-
-Seguridad: CORS restringido a `CORS_ORIGINS` (con credenciales), cabeceras seguras (`secureHeaders`), límite de 240 solicitudes por minuto e IP, validación con `zod`.
-
-## Permisos
-- **Estudiante:** `/api/me`, `/api/log/*`, `/api/kpis` (agregados), `/api/meta`, `/api/ai/recommend`, `/api/auth/*`.
-- **Bienestar:** todo lo demás (reportes, explorador, drivers, ETL, calidad, KPI, meta, IA), pero **no** `/api/me` ni `/api/log/*`.
+Errores: `400` parámetros, `401` sin sesión, `403` sin permiso o sin consentimiento, `404`, `409` duplicado o semana cerrada, `422` regla de negocio, `429` demasiadas solicitudes.

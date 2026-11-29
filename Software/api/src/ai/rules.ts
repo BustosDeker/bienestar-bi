@@ -1,87 +1,53 @@
-import type { RecommendInput, Recommendation, RecommendationProvider } from './types.js';
+/** Proveedor por reglas (por defecto: costo cero, sin internet). Las condiciones son las de la Tabla 25 del informe. */
+import type { AiInput, Categoria, Lang, Recomendacion, RecommendationProvider } from './types.js';
 
-type Lang = 'es' | 'en';
-type St = 'bueno' | 'regular' | 'malo';
-
-const T: Record<string, Record<St, Record<Lang, string>>> = {
-  'KPI-01': {
-    malo: {
-      es: 'La satisfacción con la vida promedio está en nivel bajo. Conviene acudir a la oficina de bienestar estudiantil y conversar con alguien de confianza; no es un diagnóstico, solo una señal para pedir apoyo a tiempo.',
-      en: 'Average life satisfaction is low. Consider visiting the student wellbeing office and talking with someone you trust; this is not a diagnosis, just a signal to ask for support early.',
-    },
-    regular: {
-      es: 'La satisfacción con la vida está en un nivel intermedio. Identificar una meta pequeña y alcanzable para esta semana puede ayudar a sostener la tendencia entre mediciones.',
-      en: 'Life satisfaction is at an intermediate level. Picking one small, achievable goal for this week can help sustain the trend between waves.',
-    },
-    bueno: {
-      es: 'La satisfacción con la vida está en un buen nivel. Vale la pena mantener las rutinas que te funcionan y compartirlas con tus compañeros.',
-      en: 'Life satisfaction is at a good level. It is worth keeping the routines that work for you and sharing them with peers.',
-    },
+type Text = Record<Lang, string>;
+const T: Record<Categoria, { accion: Text; mantener: Text }> = {
+  INTERACCION: {
+    accion: { es: 'Contacta esta semana a una persona cercana o participa en una actividad grupal.', en: 'Reach out to someone close or join a group activity this week.' },
+    mantener: { es: 'Mantén los espacios de conversación que valoras y protégelos en las semanas de más carga académica.', en: 'Keep the conversations you value and protect them during busy weeks.' },
   },
-  'KPI-02': {
-    malo: {
-      es: 'Las horas semanales de interacción significativa son pocas. Agenda al menos un encuentro semanal con alguien cercano (familia, amistades o compañeros), presencial si es posible.',
-      en: 'Weekly hours of meaningful interaction are low. Schedule at least one weekly meeting with someone close (family, friends or classmates), in person if possible.',
-    },
-    regular: {
-      es: 'Las horas de interacción significativa están a medio camino de la meta. Sumar una conversación o una comida compartida más por semana acerca el indicador al nivel bueno.',
-      en: 'Hours of meaningful interaction are halfway to the target. Adding one more conversation or shared meal per week moves the indicator toward the good level.',
-    },
-    bueno: {
-      es: 'Las horas de interacción significativa son suficientes. Mantén esos espacios y cuida que no se cancelen en semanas de más carga académica.',
-      en: 'Hours of meaningful interaction are sufficient. Keep those spaces and protect them during heavier academic weeks.',
-    },
+  ACTIVIDAD: {
+    accion: { es: 'Empieza con una caminata corta, de al menos 10 minutos, o una actividad de intensidad leve.', en: 'Start with a short walk of at least 10 minutes or a light-intensity activity.' },
+    mantener: { es: 'Sostén tu actividad física semanal; variar la actividad ayuda a mantener la constancia.', en: 'Keep up your weekly physical activity; variety helps consistency.' },
   },
-  'KPI-03': {
-    malo: {
-      es: 'La calidad percibida de las interacciones es baja. Prioriza espacios donde te sientas escuchado y considera hablar con orientación estudiantil si te sientes aislado.',
-      en: 'Perceived quality of interactions is low. Prioritize settings where you feel heard and consider talking to student counseling if you feel isolated.',
-    },
-    regular: {
-      es: 'La calidad relacional es aceptable pero mejorable. Dedicar tiempo sin distracciones (sin pantallas) a las personas importantes suele elevar la valoración.',
-      en: 'Relationship quality is acceptable but could improve. Spending distraction-free time (no screens) with important people tends to raise the rating.',
-    },
-    bueno: {
-      es: 'La calidad de las relaciones es alta. Es un recurso valioso: cuida esos vínculos y dedica tiempo a fortalecerlos.',
-      en: 'Relationship quality is high. This is a valuable resource: nurture those bonds and make time to strengthen them.',
-    },
+  AUTOCUIDADO: {
+    accion: { es: 'Reserva pausas breves para respirar con calma o estirarte durante el día.', en: 'Set aside short breaks to breathe calmly or stretch during the day.' },
+    mantener: { es: 'Conserva tus pausas de descanso; unos minutos de respiración o estiramiento ayudan a sostenerlas.', en: 'Keep your rest breaks; a few minutes of breathing or stretching help sustain them.' },
   },
-  'KPI-04': {
-    malo: {
-      es: 'Casi no hay días de actividad física por semana. Empieza con 10 minutos de caminata en 2 o 3 días y aumenta de forma gradual.',
-      en: 'There are almost no days of physical activity per week. Start with a 10-minute walk on 2 or 3 days and increase gradually.',
-    },
-    regular: {
-      es: 'La actividad física está entre 1 y 3 días por semana. Añadir un día más, o combinar caminata con yoga o estiramiento, ayuda a llegar a 3 días.',
-      en: 'Physical activity is between 1 and 3 days per week. Adding one more day, or mixing walking with yoga or stretching, helps reach 3 days.',
-    },
-    bueno: {
-      es: 'Se alcanza la meta de actividad física semanal. Variar el tipo de actividad (y sumar autocuidado) ayuda a mantener la constancia.',
-      en: 'The weekly physical-activity target is met. Varying the activity type (and adding self-care) helps keep consistency.',
-    },
+  APOYO: {
+    accion: { es: 'Puedes acudir a la oficina de bienestar universitario para conversar sobre cómo te sientes. No es un diagnóstico, es una forma de recibir acompañamiento.', en: 'You can visit the university wellbeing office to talk about how you feel. This is not a diagnosis, just a way to get support.' },
+    mantener: { es: 'Recuerda que la oficina de bienestar universitario está disponible cuando la necesites.', en: 'Remember the university wellbeing office is available whenever you need it.' },
   },
 };
 
-const GENERAL: Record<Lang, string> = {
-  es: 'Estas recomendaciones son orientativas y se basan en asociaciones, no en causas; no reemplazan la atención profesional.',
-  en: 'These recommendations are indicative and based on associations, not causes; they do not replace professional care.',
-};
-const ORDER: Record<St, number> = { malo: 0, regular: 1, bueno: 2 };
+const val = (i: AiInput, codigo: string) => i.indicadores.find((x) => x.codigo === codigo)?.valor ?? null;
+
+/** Recomendaciones cuyas condiciones se cumplen (las que el sistema genera solo). */
+export function triggered(i: AiInput): Recomendacion[] {
+  const out: Recomendacion[] = [];
+  const add = (categoria: Categoria, indicador: string) => out.push({ categoria, indicador, texto: T[categoria].accion[i.lang] });
+  const horas = val(i, 'KPI-05'), valoracion = val(i, 'KPI-06'), dias = val(i, 'KPI-07'), balance = val(i, 'KPI-02');
+  if (i.seguimientoAbierto) add('APOYO', 'KPI-08');
+  if (horas !== null && horas < i.umbrales.horas) add('INTERACCION', 'KPI-05');
+  else if (valoracion !== null && valoracion < i.umbrales.valoracion) add('INTERACCION', 'KPI-06');
+  if (dias !== null && dias < i.umbrales.dias) add('ACTIVIDAD', 'KPI-07');
+  if (balance !== null && balance < i.umbrales.balance) add('AUTOCUIDADO', 'KPI-02');
+  return out;
+}
 
 export const rulesProvider: RecommendationProvider = {
   name: 'rules',
-  async recommend(input: RecommendInput): Promise<Recommendation[]> {
-    const items = input.kpis
-      .filter((k) => k.estado)
-      .sort((a, b) => ORDER[a.estado!] - ORDER[b.estado!] || a.id.localeCompare(b.id));
-    const out: Recommendation[] = items.map((k) => ({ kpi: k.id, text: T[k.id][k.estado!][input.lang] }));
-    const k1 = input.kpis.find((k) => k.id === 'KPI-01');
-    if (k1?.estado === 'malo') {
-      // la sugerencia de bienestar siempre va primero
-      const i = out.findIndex((r) => r.kpi === 'KPI-01');
-      if (i > 0) out.unshift(out.splice(i, 1)[0]);
+  async recommend(i: AiInput): Promise<Recomendacion[]> {
+    const out = triggered(i);
+    if (i.alerta && !out.some((r) => r.categoria === 'APOYO')) out.unshift({ categoria: 'APOYO', indicador: 'KPI-08', texto: T.APOYO.accion[i.lang] });
+    // completa hasta 3 con sugerencias de mantenimiento ligadas a un indicador
+    for (const [categoria, indicador] of [['INTERACCION', 'KPI-05'], ['ACTIVIDAD', 'KPI-07'], ['AUTOCUIDADO', 'KPI-02']] as const) {
+      if (out.length >= 3) break;
+      if (!out.some((r) => r.categoria === categoria)) out.push({ categoria, indicador, texto: T[categoria].mantener[i.lang] });
     }
-    out.push({ kpi: 'GENERAL', text: GENERAL[input.lang] });
     return out.slice(0, 5);
   },
 };
+
+export const apoyoText = (lang: Lang) => T.APOYO.accion[lang];

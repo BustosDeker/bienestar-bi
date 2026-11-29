@@ -9,7 +9,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'demo/*.json'],
+      includeAssets: ['icon.svg'],
       manifest: {
         name: 'Bienestar · BI',
         short_name: 'Bienestar',
@@ -36,6 +36,6 @@ export default defineConfig({
   preview: { port: 4173, proxy: { '/api': api } },
   build: {
     chunkSizeWarningLimit: 1200,
-    rollupOptions: { output: { manualChunks: { echarts: ['echarts'], react: ['react', 'react-dom', 'react-router-dom'] } } },
+    rollupOptions: { output: { manualChunks: { react: ['react', 'react-dom', 'react-router-dom'] } } },
   },
 });

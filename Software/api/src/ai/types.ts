@@ -1,29 +1,28 @@
-import { z } from 'zod';
+export type Categoria = 'INTERACCION' | 'ACTIVIDAD' | 'AUTOCUIDADO' | 'APOYO';
+export type Lang = 'es' | 'en';
 
-export const recommendSchema = z.object({
-  lang: z.enum(['es', 'en']).default('es'),
-  kpis: z
-    .array(
-      z.object({
-        id: z.enum(['KPI-01', 'KPI-02', 'KPI-03', 'KPI-04']),
-        valor: z.number().nullable(),
-        estado: z.enum(['bueno', 'regular', 'malo']).nullable(),
-      }),
-    )
-    .min(1)
-    .max(4),
-});
-export type RecommendInput = z.infer<typeof recommendSchema>;
-export interface Recommendation {
-  kpi: string;
-  text: string;
+export interface Indicador {
+  codigo: string;
+  nombre: string;
+  valor: number | null;
+  estado: 'bueno' | 'regular' | 'malo' | null;
+  variacion: number | null;
 }
-export interface RecommendOutput {
-  provider: 'rules' | 'bedrock';
-  fallback: boolean;
-  recommendations: Recommendation[];
+
+/** Lo ÚNICO que recibe un proveedor de recomendaciones: estado de indicadores. Nunca códigos, nombres ni correos. */
+export interface AiInput {
+  lang: Lang;
+  indicadores: Indicador[];
+  dominiosSuficientes: number | null;
+  alerta: boolean;
+  seguimientoAbierto: boolean;
+  /** Condiciones de la Tabla 25 del informe (umbrales de CONFIG_KPI y REGLA_BIENESTAR). */
+  umbrales: { horas: number; valoracion: number; dias: number; balance: number };
 }
+
+export interface Recomendacion { categoria: Categoria; indicador: string; texto: string }
+
 export interface RecommendationProvider {
   name: 'rules' | 'bedrock';
-  recommend(input: RecommendInput): Promise<Recommendation[]>;
+  recommend(input: AiInput): Promise<Recomendacion[]>;
 }
