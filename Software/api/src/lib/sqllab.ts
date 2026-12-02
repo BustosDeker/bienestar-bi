@@ -7,9 +7,9 @@ import { configKpi, defaults, KPIS, kpiQuery } from './kpi.js';
 
 export const MAX_ROWS = 500;
 export const ALLOWED = [
-  'DimTiempo', 'DimEstudiante', 'DimProgramaAcademico', 'DimInteraccionSocial', 'DimActividad', 'DimNivelBienestar', 'DimSeguimiento', 'DimRecomendacion',
-  'Hecho_Bienestar', 'Hecho_Interaccion', 'Hecho_Actividad', 'Hecho_HabitoSemanal', 'Hecho_Seguimiento', 'Hecho_Recomendacion',
-  'vw_KPI_Bienestar', 'vw_KPI_Habitos', 'vw_KPI_Interaccion', 'vw_KPI_Acompanamiento', 'vw_Calendario', 'CONFIG_KPI',
+  'DimTiempo', 'DimEstudiante', 'DimProgramaAcademico', 'DimInteraccionSocial', 'DimActividad', 'DimTrayectoria', 'DimDominio', 'DimSeguimiento', 'DimRecomendacion',
+  'Hecho_Bienestar', 'Hecho_Dominio', 'Hecho_Interaccion', 'Hecho_Actividad', 'Hecho_HabitoSemanal', 'Hecho_Seguimiento', 'Hecho_Recomendacion',
+  'vw_KPI_Bienestar', 'vw_KPI_Habitos', 'vw_Calendario', 'CONFIG_KPI',
 ];
 export const sqlSchema = z.object({ sql: z.string().min(1).max(8000) });
 

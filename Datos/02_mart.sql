@@ -1,5 +1,5 @@
-/* 02 - Data mart Mart_Bienestar (8 dimensiones, 6 hechos, CONFIG_KPI, AUDITORIA_ETL)
-   Origen: Datos_Scripts_Base.sql (sección del informe). Ejecutar en orden 01 -> 07 con sqlcmd -I -f 65001. */
+/* 02 - Data mart Mart_Bienestar (9 dimensiones, 7 hechos, CONFIG_KPI, AUDITORIA_ETL)
+   Origen: Datos_Scripts_Base.sql (sección del informe). Ejecutar en orden 01 -> 06 con sqlcmd -I -f 65001. */
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;   -- necesario para el índice filtrado de DimTiempo
 GO
@@ -50,10 +50,20 @@ CREATE TABLE DimActividad (
   Intensidad    VARCHAR(50) NULL,
   id_actividad  INT NULL
 );
-CREATE TABLE DimNivelBienestar (
-  KeyNivel            INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-  CategoriaBienestar  VARCHAR(20) NULL,           -- Suficiente / No suficiente
-  DominiosSuficientes TINYINT NULL                -- 0 a 3
+-- Dimensión de trayectoria (junk): nivel de bienestar, cambio respecto de la medición anterior y uso de recomendaciones
+CREATE TABLE DimTrayectoria (
+  KeyTrayectoria      INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  DominiosSuficientes TINYINT NULL,                -- 0 a 3
+  CategoriaBienestar  VARCHAR(20) NULL,            -- Suficiente / No suficiente
+  CategoriaCambio     VARCHAR(20) NULL,            -- Primera medición / Mejora / Estable / Deterioro
+  UsoRecomendaciones  VARCHAR(25) NULL             -- Aplicó / No aplicó / Sin recomendaciones
+);
+-- Los tres dominios del bienestar subjetivo
+CREATE TABLE DimDominio (
+  KeyDominio  INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  Dominio     VARCHAR(20) NULL,                    -- Satisfacción / Afecto / Florecimiento
+  Instrumento VARCHAR(10) NULL,                    -- SWLS / SPANE / FLOR
+  Medida      VARCHAR(30) NULL                     -- medida del hecho que se evalúa
 );
 CREATE TABLE DimSeguimiento (
   KeySeguimiento INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
@@ -71,7 +81,7 @@ CREATE TABLE Hecho_Bienestar (
   KeyEstudiante        INT NOT NULL REFERENCES DimEstudiante(KeyEstudiante),
   KeyTiempo            INT NOT NULL REFERENCES DimTiempo(KeyTiempo),
   KeyPrograma          INT NOT NULL REFERENCES DimProgramaAcademico(KeyPrograma),
-  KeyNivel             INT NOT NULL REFERENCES DimNivelBienestar(KeyNivel),
+  KeyTrayectoria       INT NOT NULL REFERENCES DimTrayectoria(KeyTrayectoria),
   id_encuesta          INT NOT NULL UNIQUE,           -- dimensión degenerada
   PuntajeSWLS          INT NOT NULL,                  -- 5 a 35
   AfectoPositivo       INT NOT NULL,                  -- 6 a 30
@@ -81,7 +91,19 @@ CREATE TABLE Hecho_Bienestar (
   BienestarSuficiente  TINYINT NOT NULL,              -- 0 o 1
   AlertaBienestar      TINYINT NOT NULL,              -- 0 o 1
   VariacionPuntajeSWLS INT NULL,                      -- nula en la primera ola
+  CambioSWLS           SMALLINT NOT NULL DEFAULT 0,   -- +1 mejoró, -1 empeoró (cambio relevante), 0 se mantuvo o primera ola
+  NroConVariacion      TINYINT NOT NULL DEFAULT 0,    -- 1 si hay ola anterior con la que comparar
   NroEncuestas         TINYINT NOT NULL DEFAULT 1
+);
+CREATE TABLE Hecho_Dominio (
+  KeyEstudiante    INT NOT NULL REFERENCES DimEstudiante(KeyEstudiante),
+  KeyTiempo        INT NOT NULL REFERENCES DimTiempo(KeyTiempo),
+  KeyPrograma      INT NOT NULL REFERENCES DimProgramaAcademico(KeyPrograma),
+  KeyDominio       INT NOT NULL REFERENCES DimDominio(KeyDominio),
+  id_encuesta      INT NOT NULL,                       -- dimensión degenerada
+  DominioSuficiente TINYINT NOT NULL,                  -- 0 o 1
+  NroEvaluaciones  TINYINT NOT NULL DEFAULT 1,
+  CONSTRAINT UQ_Hecho_Dominio UNIQUE (id_encuesta, KeyDominio)
 );
 CREATE TABLE Hecho_Interaccion (
   KeyEstudiante         INT NOT NULL REFERENCES DimEstudiante(KeyEstudiante),
@@ -129,6 +151,7 @@ CREATE TABLE Hecho_Recomendacion (
   NroRecomendacionesAplicadas TINYINT NOT NULL                                -- 1 si el estado es Aplicada
 );
 CREATE INDEX IX_HB ON Hecho_Bienestar(KeyEstudiante, KeyTiempo);
+CREATE INDEX IX_HD ON Hecho_Dominio(KeyEstudiante, KeyTiempo);
 CREATE INDEX IX_HI ON Hecho_Interaccion(KeyEstudiante, KeyTiempo);
 CREATE INDEX IX_HA ON Hecho_Actividad(KeyEstudiante, KeyTiempo);
 CREATE INDEX IX_HH ON Hecho_HabitoSemanal(KeyEstudiante, KeyTiempo);
@@ -147,12 +170,10 @@ INSERT INTO CONFIG_KPI VALUES
  ('KPI-02','Balance afectivo','MAYOR',6,0),
  ('KPI-03','Nivel de florecimiento','MAYOR',44,35),
  ('KPI-04','Índice de bienestar suficiente','MAYOR',0.70,0.50),
- ('KPI-05','Horas semanales de interacción significativa','MAYOR',10,5),
- ('KPI-06','Calidad relacional','MAYOR',4,3),
+ ('KPI-05','Índice de cambio neto','MAYOR',0.10,0),
+ ('KPI-06','Horas semanales de interacción significativa','MAYOR',10,5),
  ('KPI-07','Días semanales de actividad física','MAYOR',3,1),
- ('KPI-08','Índice de seguimiento','MENOR',0.10,0.20),
- ('KPI-09','Índice de cierre de seguimientos','MAYOR',0.60,0.30),
- ('KPI-10','Índice de aplicación de recomendaciones','MAYOR',0.50,0.25);
+ ('KPI-08','Índice de alerta','MENOR',0.10,0.20);
 CREATE TABLE AUDITORIA_ETL (
   id_run     INT IDENTITY(1,1) PRIMARY KEY,
   paso       VARCHAR(60)  NOT NULL,

@@ -5,7 +5,7 @@ import { etlPool, martPool, oltpPool, query, type Params } from './db.js';
 import { httpErr } from './errors.js';
 import { baseConds, where, type Filters } from './filters.js';
 import { hidden } from './kanon.js';
-import { computeKpi, configKpi, defaults, KPIS } from './kpi.js';
+import { configKpi, defaults } from './kpi.js';
 import { fromFact } from './model.js';
 
 const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString().slice(0, 10));
@@ -82,23 +82,24 @@ export async function generateFollowUps() {
   return { generados: (r?.generados ?? 0) as number };
 }
 
-/** Recomendaciones emitidas (agregado, nunca por estudiante) y KPI-10. */
+/** Recomendaciones emitidas (agregado, nunca por estudiante) e índice de aplicación declarado. */
 export async function recommendationSummary(filters: Filters) {
-  const [f, cfg] = await Promise.all([defaults(filters), configKpi()]);
+  const f = await defaults(filters);
   const p: Params = {};
   const conds = baseConds(f, p);
   if (f.ola) { conds.push('c.MedicionAcompanamiento = @ola'); p.ola = f.ola; }
   const rows = await query<any>(martPool, `SELECT categoria = dr.Categoria, origen = dr.Origen, estado = dr.Estado,
-  total = SUM(h.NroRecomendaciones), n = COUNT(DISTINCT h.KeyEstudiante),
+  total = SUM(h.NroRecomendaciones), aplicadas = SUM(h.NroRecomendacionesAplicadas), n = COUNT(DISTINCT h.KeyEstudiante),
   g = GROUPING_ID(dr.Categoria, dr.Origen, dr.Estado)
 FROM ${fromFact('recomendacion')}
 ${where(conds)}
 GROUP BY GROUPING SETS ((dr.Categoria), (dr.Origen), (dr.Estado), ())`, p);
   const pick = (g: number, key: string) => rows.filter((r) => r.g === g).map((r) => (hidden(r.n, config.k) ? { nombre: r[key], total: null, sup: true } : { nombre: r[key], total: r.total }));
+  const all = rows.find((r) => r.g === 7);
   return {
-    periodo: f.periodo, total: rows.find((r) => r.g === 7)?.total ?? 0,
+    periodo: f.periodo, total: all?.total ?? 0,
+    indiceAplicacion: all && !hidden(all.n, config.k) && all.total ? Math.round((all.aplicadas / all.total) * 100) / 100 : null,
     porCategoria: pick(3, 'categoria'), porOrigen: pick(5, 'origen'), porEstado: pick(6, 'estado'),
-    kpi10: await computeKpi(KPIS[9]!, cfg['KPI-10']!, f),
   };
 }
 
@@ -106,6 +107,7 @@ GROUP BY GROUPING SETS ((dr.Categoria), (dr.Origen), (dr.Estado), ())`, p);
 const RANGOS: Record<string, [number, number, boolean]> = {
   SUF_SWLS: [5, 35, false], SUF_AFECTO: [-24, 24, false], SUF_FLOR: [8, 56, false], MIN_DOMINIOS: [1, 3, true],
   ALR_SWLS_BAJO: [5, 35, false], ALR_DOMINIOS: [0, 2, true], ALR_CAIDA: [1, 30, false],
+  CAMBIO_RELEVANTE: [1, 30, false], REC_HORAS: [1, 40, false], REC_VALORACION: [1, 5, false], REC_DIAS: [1, 7, false],
 };
 export const rulesSchema = z.object({ reglas: z.array(z.object({ codigo: z.string().max(20), valor: z.number() })).min(1) });
 export const kpiConfigSchema = z.object({ kpi: z.array(z.object({ kpi: z.string().max(10), umbral_bueno: z.number().min(-1000).max(1000), umbral_regular: z.number().min(-1000).max(1000) })).min(1) });

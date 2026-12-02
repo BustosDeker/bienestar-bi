@@ -27,7 +27,7 @@ export default function Recs() {
       {alert && <SupportBanner />}
       <section className="card space-y-2">
         <button className="btn btn-primary touch w-full" onClick={() => ai.mutate({})} disabled={ai.isPending}><Sparkles size={16} aria-hidden /> {t('myRecs.generate')}</button>
-        <p className="text-label text-muted">{meta?.ia === 'bedrock' ? t('myRecs.providerAi') : t('myRecs.providerRules')} {t('myRecs.privacy')}</p>
+        <p className="text-label text-muted">{meta?.ia && meta.ia !== 'rules' ? t('myRecs.providerAi', { name: meta.ia }) : t('myRecs.providerRules')} {t('myRecs.privacy')}</p>
         {ai.data?.fallback && <p className="text-label text-warn-t">{t('myRecs.fallback')}</p>}
       </section>
       <div role="radiogroup" aria-label={t('myRecs.show')} className="flex gap-1">

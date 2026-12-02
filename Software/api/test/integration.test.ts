@@ -33,7 +33,6 @@ describe.skipIf(!sa)('API con base de datos', () => {
     await login('d', 'docente@demo.edu', 'ADMIN');
     for (const c of [1001, 1002, 1359, 1360]) await login(`e${c}`, `estudiante${c}@demo.edu`, 'ESTUDIANTE');
   });
-  afterAll(async () => { await sa?.close(); });
 
   describe('sesión y autorización', () => {
     it('el rol debe coincidir con el de USUARIO y sin sesión no hay datos', async () => {
@@ -136,6 +135,19 @@ describe.skipIf(!sa)('API con base de datos', () => {
       expect((await send('e1002', 'POST', '/api/interaccion', { ...inter, duracion_horas: 25 })).status).toBe(400);
       expect((await send('e1002', 'POST', '/api/actividad', { id_actividad: 1, fecha: '2026-12-02', duracion_min: 601 })).status).toBe(400);
     });
+    it('cambio neto, trayectoria y dominios: Primera medición, Deterioro y suficiencia por dominio', async () => {
+      await send('b', 'POST', '/api/etl/run');
+      const hb = (await sa!.request().query(`SELECT t.CategoriaCambio, h.CambioSWLS, h.NroConVariacion FROM Mart_Bienestar.dbo.Hecho_Bienestar h
+        JOIN Mart_Bienestar.dbo.DimEstudiante e ON e.KeyEstudiante = h.KeyEstudiante JOIN Mart_Bienestar.dbo.DimTrayectoria t ON t.KeyTrayectoria = h.KeyTrayectoria
+        WHERE e.cod_estudiante = 1360 ORDER BY h.id_encuesta`)).recordset;
+      expect(hb.map((x: any) => [x.CategoriaCambio, x.CambioSWLS, x.NroConVariacion])).toEqual([['Primera medición', 0, 0], ['Deterioro', -1, 1]]);
+      const dm = (await sa!.request().query(`SELECT h.id_encuesta, d.Dominio, h.DominioSuficiente FROM Mart_Bienestar.dbo.Hecho_Dominio h
+        JOIN Mart_Bienestar.dbo.DimEstudiante e ON e.KeyEstudiante = h.KeyEstudiante JOIN Mart_Bienestar.dbo.DimDominio d ON d.KeyDominio = h.KeyDominio
+        WHERE e.cod_estudiante = 1360 ORDER BY h.id_encuesta, d.Dominio`)).recordset;
+      expect(dm.map((x: any) => `${x.Dominio}:${x.DominioSuficiente}`)).toEqual(['Afecto:1', 'Florecimiento:1', 'Satisfacción:1', 'Afecto:0', 'Florecimiento:0', 'Satisfacción:0']);
+      const [t] = (await sa!.request().query(`SELECT (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Dominio) AS dominio, (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Bienestar) AS bienestar`)).recordset;
+      expect(t.dominio).toBe(3 * t.bienestar);
+    });
     it('la IA guarda recomendaciones y el estudiante las aplica', async () => {
       const a = await send('e1001', 'POST', '/api/ai/recommend');
       expect(a.status).toBe(200);
@@ -148,25 +160,43 @@ describe.skipIf(!sa)('API con base de datos', () => {
 
   describe('ETL y consistencia de los KPI', () => {
     beforeAll(async () => { expect((await send('b', 'POST', '/api/etl/run')).body.ok).toBe(true); });
-    it('el ETL es idempotente y queda auditado', async () => {
+    const martCount = async () => (await sa!.request().query(`SELECT d = (SELECT COUNT(*) FROM Mart_Bienestar.dbo.DimEstudiante) + (SELECT COUNT(*) FROM Mart_Bienestar.dbo.DimTiempo),
+      h = (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Bienestar) + (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Interaccion) + (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Actividad)
+        + (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_HabitoSemanal) + (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Seguimiento) + (SELECT COUNT(*) FROM Mart_Bienestar.dbo.Hecho_Recomendacion)`)).recordset[0];
+    it('el ETL es idempotente (no duplica dimensiones ni hechos) y queda auditado', async () => {
+      const before = await martCount();
       const second = (await send('b', 'POST', '/api/etl/run')).body;
-      expect(second.pasos.find((p: any) => p.paso === 'Hechos')).toMatchObject({ estado: 'OK', insertadas: 0 });
+      expect(second.pasos.map((p: any) => [p.paso, p.estado])).toEqual([['Dimensiones', 'OK'], ['Hechos', 'OK']]);
+      expect(await martCount()).toEqual(before);
+    });
+    it('las vistas en vivo de la aplicación coinciden con los hechos cargados por el ETL', async () => {
+      const [r] = (await sa!.request().query(`SELECT
+        a = (SELECT SUM(PuntajeSWLS * 1000 + BalanceAfectivo * 10 + PuntajeFlorecimiento + AlertaBienestar + BienestarSuficiente) FROM Mart_Bienestar.dbo.Hecho_Bienestar),
+        b = (SELECT SUM(PuntajeSWLS * 1000 + BalanceAfectivo * 10 + PuntajeFlorecimiento + AlertaBienestar + BienestarSuficiente) FROM Mart_Bienestar.dbo.v_hechoBienestar),
+        c = (SELECT SUM(HorasSemana * 100 + DiasActividadFisica) FROM Mart_Bienestar.dbo.Hecho_HabitoSemanal),
+        d = (SELECT SUM(HorasSemana * 100 + DiasActividadFisica) FROM Mart_Bienestar.dbo.v_hechoHabitoSemanal)`)).recordset;
+      expect(r.a).toBe(r.b);
+      expect(r.c).toBe(r.d);
     });
     it.each(['', 'escuela=Ing.%20Civil', 'facultad=Ciencias%20Sociales'])('cada KPI vale lo mismo en resumen, reportes y consulta SQL [%s]', async (qs) => {
       const k = Object.fromEntries((await send('b', 'GET', `/api/kpis?${qs}`)).body.kpis.map((x: any) => [x.id, x.valor]));
       const [r1, r2, r3, r4, r5, r6, r7, r8] = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map(async (n) => (await send('b', 'GET', `/api/reports/${n}?${qs}`)).body));
       const totals = (r: any, b = 0) => r.blocks[b].rows.filter((x: any) => x.type === 'total');
       const last = (r: any, b: number, col: string) => totals(r, b).at(-1).cells[col].v;
-      expect(['PuntajeSWLS', 'BalanceAfectivo', 'PuntajeFlorecimiento', 'BienestarSuficiente', 'AlertaBienestar'].map((m) => last(r6, 0, m)))
-        .toEqual([k['KPI-01'], k['KPI-02'], k['KPI-03'], k['KPI-04'], k['KPI-08']]);
-      expect([last(r1, 0, 'total'), last(r1, 1, 'total'), last(r2, 0, '3'), last(r2, 1, '3')]).toEqual([k['KPI-01'], k['KPI-01'], k['KPI-01'], k['KPI-08']]);
+      expect(['PuntajeSWLS', 'BalanceAfectivo', 'PuntajeFlorecimiento', 'BienestarSuficiente', 'CambioSWLS', 'AlertaBienestar'].map((m) => last(r6, 0, m)))
+        .toEqual([k['KPI-01'], k['KPI-02'], k['KPI-03'], k['KPI-04'], k['KPI-05'], k['KPI-08']]);
+      expect([last(r1, 0, 'total'), last(r1, 1, 'total'), last(r2, 0, '3'), last(r2, 1, '3'), last(r2, 2, '3')]).toEqual([k['KPI-01'], k['KPI-01'], k['KPI-01'], k['KPI-08'], k['KPI-05']]);
       // reportes 3, 4 y 5 coinciden entre sí
-      expect([last(r3, 0, 'total'), totals(r5)[0].cells.total.v, totals(r5)[1].cells.total.v]).toEqual([k['KPI-05'], k['KPI-05'], k['KPI-07']]);
-      expect(last(r3, 1, 'total')).toBe(k['KPI-06']);
+      expect([last(r3, 0, 'total'), totals(r5)[0].cells.total.v, totals(r5)[1].cells.total.v]).toEqual([k['KPI-06'], k['KPI-06'], k['KPI-07']]);
+      const val = (await send('b', 'POST', '/api/explore', { measure: 'ValoracionInteraccion', denominator: 'NroInteracciones', filters: Object.fromEntries(new URLSearchParams(qs)) })).body.rows[0].valor;
+      expect(last(r3, 1, 'total')).toBe(val);
       expect(last(r4, 0, 'total')).toBe(last(r4, 1, 'total'));
       const suf = r7.blocks[0].rows.find((x: any) => x.type === 'subtotal').cells['3'].v;
       expect(Math.round((suf / last(r7, 0, '3')) * 100) / 100).toBe(k['KPI-04']);
-      expect(totals(r8).map((x: any) => x.cells.total.v)).toEqual([k['KPI-09'], k['KPI-10']]);
+      // suficiencia por dominio: ninguna celda fuera de 0 a 1 y el bloque C reproduce el B para toda la institución
+      const dom = r7.blocks[1].rows.find((x: any) => x.label === 'Satisfacción').cells['3'].v;
+      expect(dom).toBeGreaterThanOrEqual(0); expect(dom).toBeLessThanOrEqual(1);
+      expect(totals(r8, 1).at(-1).cells['3'].v).toBe(k['KPI-05']);
       for (const id of Object.keys(k)) {
         const q = (await send('b', 'GET', `/api/kpis/${id}/sql?${qs}`)).body.sql;
         const lab = (await send('b', 'POST', '/api/sql', { sql: bare(q) })).body;
@@ -197,7 +227,7 @@ describe.skipIf(!sa)('API con base de datos', () => {
       const k = (await send('b', 'GET', '/api/kpis')).body.kpis;
       for (const measure of ['HorasSemana', 'HorasSignificativas']) {
         const e = (await send('b', 'POST', '/api/explore', { measure, denominator: 'NroRegistrosSemana' })).body;
-        expect(e.rows[0].valor).toBe(k[4].valor);
+        expect(e.rows[0].valor).toBe(k[5].valor);
       }
       expect((await send('b', 'POST', '/api/explore', { measure: 'HorasSemana', rows: ['TipoVinculo'] })).status).toBe(422);
     });
@@ -235,3 +265,47 @@ describe.skipIf(!sa)('API con base de datos', () => {
     });
   });
 });
+
+describe.skipIf(!sa)('asistente de IA configurable desde la aplicación', () => {
+  beforeAll(async () => {
+    await login('b', 'bienestar@demo.edu', 'BIENESTAR');
+    await login('d', 'docente@demo.edu', 'ADMIN');
+    await login('e1001', 'estudiante1001@demo.edu', 'ESTUDIANTE');
+  });
+  const restore = () => send('b', 'PUT', '/api/config/ia', { proveedor: 'rules' });
+
+  it('solo Bienestar la cambia; el docente la ve y el estudiante no', async () => {
+    expect((await send('e1001', 'GET', '/api/config/ia')).status).toBe(403);
+    expect((await send('d', 'GET', '/api/config/ia')).status).toBe(200);
+    expect((await send('d', 'PUT', '/api/config/ia', { proveedor: 'rules' })).status).toBe(403);
+    expect((await send('b', 'PUT', '/api/config/ia', { proveedor: 'inexistente' })).status).toBe(400);
+    expect((await send('b', 'PUT', '/api/config/ia', { proveedor: 'custom', modelo: 'm', baseUrl: 'ftp://x' })).status).toBe(422);
+  });
+
+  it('guarda la clave cifrada, no la devuelve y la conserva al cambiar solo el modelo', async () => {
+    try {
+      const r = await send('b', 'PUT', '/api/config/ia', { proveedor: 'groq', modelo: 'llama-3.3-70b-versatile', apiKey: 'gsk_SECRETA_1234567890' });
+      expect(r.status).toBe(200);
+      expect(r.body.actual).toMatchObject({ proveedor: 'groq', tieneClave: true, claveFin: '7890' });
+      expect(JSON.stringify(r.body)).not.toContain('SECRETA');
+      const [row] = await db('SELECT api_key_enc FROM BienestarOLTP.dbo.CONFIG_IA');
+      expect(row.api_key_enc).not.toContain('SECRETA');
+      const r2 = await send('b', 'PUT', '/api/config/ia', { proveedor: 'groq', modelo: 'otro-modelo' });
+      expect(r2.body.actual).toMatchObject({ modelo: 'otro-modelo', tieneClave: true, claveFin: '7890' });
+      expect((await send('e1001', 'GET', '/api/meta')).body.ia).toBe('groq');
+    } finally { await restore(); }
+    const g = await send('b', 'GET', '/api/config/ia');
+    expect(g.body.actual).toMatchObject({ proveedor: 'rules', tieneClave: false });
+  });
+
+  it('probar conexión informa el fallo sin exponer la clave, y con "rules" el estudiante recibe reglas', async () => {
+    const t = await send('b', 'POST', '/api/config/ia/probar', { proveedor: 'custom', modelo: 'm', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'gsk_NOSEFILTRA' });
+    expect(t.status).toBe(200);
+    expect(t.body.ok).toBe(false);
+    expect(JSON.stringify(t.body)).not.toContain('NOSEFILTRA');
+    expect((await send('d', 'POST', '/api/config/ia/probar', { proveedor: 'rules' })).status).toBe(403);
+    expect((await send('e1001', 'GET', '/api/meta')).body.ia).toBe('rules');
+  });
+});
+
+afterAll(async () => { await sa?.close(); });

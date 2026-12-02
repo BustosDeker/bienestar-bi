@@ -1,4 +1,4 @@
-/* 07 - Usuarios de base de datos con mínimos privilegios (cambiar contraseñas fuera del desarrollo local)
+/* 06 - Usuarios de base de datos con mínimos privilegios (cambiar contraseñas fuera del desarrollo local)
    bienestar_api    : lee el mart y el OLTP; escribe solo en tablas de registro, consentimiento,
                       seguimiento y recomendación. Excepción documentada: puede editar los valores de
                       REGLA_BIENESTAR y los umbrales de CONFIG_KPI (pantalla de configuración).
@@ -26,6 +26,7 @@ GRANT INSERT ON dbo.RECOMENDACION        TO bienestar_api;
 GRANT UPDATE (estado) ON dbo.RECOMENDACION TO bienestar_api;
 GRANT UPDATE (estado, fecha_cierre, id_responsable, observacion) ON dbo.SEGUIMIENTO TO bienestar_api;
 GRANT UPDATE (valor) ON dbo.REGLA_BIENESTAR TO bienestar_api;
+GRANT UPDATE ON dbo.CONFIG_IA TO bienestar_api;
 GRANT EXECUTE ON dbo.usp_GenerarSeguimiento TO bienestar_api;
 GRANT SELECT ON SCHEMA::dbo TO bienestar_etl;
 GO
@@ -43,11 +44,13 @@ GRANT SELECT ON dbo.DimTiempo            TO bienestar_sqllab;
 GRANT SELECT ON dbo.DimProgramaAcademico TO bienestar_sqllab;
 GRANT SELECT ON dbo.DimInteraccionSocial TO bienestar_sqllab;
 GRANT SELECT ON dbo.DimActividad         TO bienestar_sqllab;
-GRANT SELECT ON dbo.DimNivelBienestar    TO bienestar_sqllab;
+GRANT SELECT ON dbo.DimTrayectoria        TO bienestar_sqllab;
+GRANT SELECT ON dbo.DimDominio            TO bienestar_sqllab;
 GRANT SELECT ON dbo.DimSeguimiento       TO bienestar_sqllab;
 GRANT SELECT ON dbo.DimRecomendacion     TO bienestar_sqllab;
 GRANT SELECT ON dbo.DimEstudiante (KeyEstudiante, RangoEdad, Sexo, CicloEstudios, RangoIngreso) TO bienestar_sqllab;
 GRANT SELECT ON dbo.Hecho_Bienestar      TO bienestar_sqllab;
+GRANT SELECT ON dbo.Hecho_Dominio        TO bienestar_sqllab;
 GRANT SELECT ON dbo.Hecho_Interaccion    TO bienestar_sqllab;
 GRANT SELECT ON dbo.Hecho_Actividad      TO bienestar_sqllab;
 GRANT SELECT ON dbo.Hecho_HabitoSemanal  TO bienestar_sqllab;
@@ -55,8 +58,6 @@ GRANT SELECT ON dbo.Hecho_Seguimiento    TO bienestar_sqllab;
 GRANT SELECT ON dbo.Hecho_Recomendacion  TO bienestar_sqllab;
 GRANT SELECT ON dbo.vw_KPI_Bienestar      TO bienestar_sqllab;
 GRANT SELECT ON dbo.vw_KPI_Habitos        TO bienestar_sqllab;
-GRANT SELECT ON dbo.vw_KPI_Interaccion    TO bienestar_sqllab;
-GRANT SELECT ON dbo.vw_KPI_Acompanamiento TO bienestar_sqllab;
 GRANT SELECT ON dbo.vw_Calendario         TO bienestar_sqllab;
 GRANT SELECT ON dbo.CONFIG_KPI            TO bienestar_sqllab;
 GRANT EXECUTE ON dbo.fn_Semaforo          TO bienestar_sqllab;

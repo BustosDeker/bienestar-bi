@@ -20,7 +20,7 @@ type ChartKind = 'bar' | 'line' | 'heatmap' | 'table';
 const DEFAULT_DEN: Record<string, string> = {
   PuntajeSWLS: 'NroEncuestas', AfectoPositivo: 'NroEncuestas', AfectoNegativo: 'NroEncuestas', BalanceAfectivo: 'NroEncuestas', PuntajeFlorecimiento: 'NroEncuestas',
   BienestarSuficiente: 'NroEncuestas', AlertaBienestar: 'NroEncuestas', VariacionPuntajeSWLS: 'NroEncuestas',
-  HorasSignificativas: 'NroRegistrosSemana', ValoracionInteraccion: 'NroInteracciones', MinutosActividad: 'NroRegistrosSemana',
+  CambioSWLS: 'NroConVariacion', DominioSuficiente: 'NroEvaluaciones', HorasSignificativas: 'NroRegistrosSemana', ValoracionInteraccion: 'NroInteracciones', MinutosActividad: 'NroRegistrosSemana',
   HorasSemana: 'NroRegistrosSemana', DiasActividadFisica: 'NroRegistrosSemana', NroSeguimientosCerrados: 'NroSeguimientos', NroRecomendacionesAplicadas: 'NroRecomendaciones',
 };
 

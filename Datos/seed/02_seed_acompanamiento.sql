@@ -1,4 +1,4 @@
-/* Datos de demostración del acompañamiento. Se ejecuta DESPUÉS de 06_app.sql: los seguimientos los abre
+/* Datos de demostración del acompañamiento. Se ejecuta DESPUÉS de 05_app.sql: los seguimientos los abre
    el propio procedimiento usp_GenerarSeguimiento y aquí solo se reparten fechas y estados (determinista). */
 SET QUOTED_IDENTIFIER ON;
 GO

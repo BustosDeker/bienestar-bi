@@ -1,12 +1,12 @@
 # Bienestar BI
 
-Aplicación web y móvil (PWA) de **Inteligencia de Negocios** para el seguimiento del **bienestar subjetivo de estudiantes universitarios**, construida según el informe `Informe_BI_Bienestar_Subjetivo_Final`: tres instrumentos (SWLS, SPANE y Florecimiento), 10 KPI con semáforo, 8 reportes de gestión, dos perfiles (Bienestar y Estudiante), seguimiento con consentimiento y recomendaciones con IA no predictiva.
+Aplicación web y móvil (PWA) de **Inteligencia de Negocios** para el seguimiento del **bienestar subjetivo de estudiantes universitarios**, construida según el informe `Informe_BI_Bienestar_Subjetivo_Final`: tres instrumentos (SWLS, SPANE y Florecimiento), 8 KPI con semáforo, 8 reportes de gestión, dos perfiles (Bienestar y Estudiante), seguimiento con consentimiento y recomendaciones con IA no predictiva.
 
 Proyecto del curso de Inteligencia de Negocios (Unidad 3, tema G3: *La Ciencia de la Felicidad y el Bienestar Subjetivo*). Plataforma asignada: AWS. Sin Power BI, Qlik ni Tableau: los visualizadores son componentes propios (React + Apache ECharts).
 
 | Carpeta | Contenido |
 |---|---|
-| [`Datos/`](Datos) | Scripts SQL Server `01_oltp.sql` … `07_security.sql` (OLTP de 25 tablas, data mart de 8 dimensiones y 6 hechos, ETL, KPI) y `seed/` (datos sintéticos reproducibles) |
+| [`Datos/`](Datos) | Scripts SQL Server `01_oltp.sql` … `06_security.sql` (OLTP de 25 tablas, data mart de 9 dimensiones y 7 hechos, ETL, KPI) y `seed/` (datos sintéticos reproducibles) |
 | [`Software/`](Software) | `web/` (React + Vite), `api/` (Hono + Node), `infra/` (Docker), `docs/` (manuales y capturas) |
 | [`Documento/`](Documento) | Informe en Word |
 | [`Videos/`](Videos) | Guiones del video general (10 min) y del ejecutivo (3 min) |

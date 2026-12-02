@@ -29,10 +29,7 @@ export const config = {
   },
   rateLimitPerMin: Number(env.RATE_LIMIT_PER_MIN ?? 300),
   loginLimitPerMin: Number(env.LOGIN_LIMIT_PER_MIN ?? 20),
-  ai: {
-    provider: (env.AI_PROVIDER ?? 'rules') as 'rules' | 'bedrock',
-    region: env.AWS_REGION ?? 'us-east-1',
-    modelId: env.BEDROCK_MODEL_ID ?? '',
+  ai: {   // el proveedor, el modelo y la clave se configuran en la aplicación (tabla CONFIG_IA)
     timeoutMs: Number(env.AI_TIMEOUT_MS ?? 8000),
     retries: Number(env.AI_RETRIES ?? 1),
   },

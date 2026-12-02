@@ -26,13 +26,13 @@ navShort = {k: v for k, v in nav.items() if k not in ('main', 'more', 'collapse'
 navShort.update({'overview': P('Resumen', 'Summary'), 'myResults': P('Resultados', 'Results'), 'myRecs': P('Consejos', 'Tips'),
                  'followups': P('Seguim.', 'Follow-up'), 'recs': P('Recom.', 'Recs'), 'myFollow': P('Seguim.', 'Follow-up')})
 
-IDS = ['KPI-%02d' % i for i in range(1, 11)]
+IDS = ['KPI-%02d' % i for i in range(1, 9)]
 NAMES = ['Satisfacción con la vida|Life satisfaction', 'Balance afectivo|Affect balance', 'Florecimiento|Flourishing',
-         'Índice de bienestar suficiente|Sufficient wellbeing index', 'Horas semanales de interacción significativa|Weekly meaningful interaction hours',
-         'Calidad relacional|Relationship quality', 'Días semanales de actividad física|Weekly physical activity days', 'Índice de seguimiento|Follow-up index',
-         'Índice de cierre de seguimientos|Follow-up closing index', 'Índice de aplicación de recomendaciones|Recommendation uptake index']
-UNITS = ['de 5 a 35|from 5 to 35', 'de −24 a +24|from −24 to +24', 'de 8 a 56|from 8 to 56', 'índice 0 a 1|index 0 to 1', 'horas por semana|hours per week',
-         'de 1 a 5|from 1 to 5', 'días por semana|days per week', 'índice 0 a 1|index 0 to 1', 'índice 0 a 1|index 0 to 1', 'índice 0 a 1|index 0 to 1']
+         'Índice de bienestar suficiente|Sufficient wellbeing index', 'Índice de cambio neto|Net change index',
+         'Horas semanales de interacción significativa|Weekly meaningful interaction hours',
+         'Días semanales de actividad física|Weekly physical activity days', 'Índice de alerta|Alert index']
+UNITS = ['de 5 a 35|from 5 to 35', 'de −24 a +24|from −24 to +24', 'de 8 a 56|from 8 to 56', 'índice 0 a 1|index 0 to 1', 'índice −1 a +1|index −1 to +1', 'horas por semana|hours per week',
+         'días por semana|days per week', 'índice 0 a 1|index 0 to 1']
 
 T = {
     'app': {'name': P('Bienestar', 'Wellbeing')},
@@ -51,7 +51,7 @@ T = {
         'goal': P('bueno', 'good'), 'noPrev': P('Sin medición anterior', 'No previous wave'),
         'vsWaves': P('(medición {{last}} frente a {{prev}})', '(wave {{last}} vs {{prev}})'), 'better': P('mejora', 'better'), 'worse': P('empeora', 'worse'),
         'sparkLabel': P('Tendencia de {{id}}', '{{id}} trend'),
-        'note10': P('El KPI-10 mide la aplicación que declara el estudiante, no el efecto en su bienestar.', 'KPI-10 measures self-reported uptake, not the effect on wellbeing.'),
+        'note10': P('El índice de aplicación mide el uso que declara el estudiante, no el efecto en su bienestar.', 'The uptake index measures self-reported use, not the effect on wellbeing.'),
     },
     'dim': {
         'Facultad': P('Facultad', 'Faculty'), 'Escuela': P('Escuela', 'School'), 'RangoEdad': P('Rango de edad', 'Age range'), 'Sexo': P('Sexo', 'Sex'),
@@ -60,7 +60,8 @@ T = {
         'OlaMedicion': P('Medición (ola)', 'Wave'), 'TipoVinculo': P('Tipo de vínculo', 'Tie type'), 'Modalidad': P('Modalidad', 'Mode'),
         'TipoInteraccion': P('Tipo de interacción', 'Interaction type'), 'TipoActividad': P('Tipo de actividad', 'Activity type'),
         'Intensidad': P('Intensidad', 'Intensity'), 'Actividad': P('Actividad', 'Activity'), 'CategoriaBienestar': P('Categoría de bienestar', 'Wellbeing category'),
-        'DominiosSuficientes': P('Dominios suficientes', 'Sufficient domains'), 'EstadoSeguimiento': P('Estado del seguimiento', 'Follow-up status'),
+        'DominiosSuficientes': P('Dominios suficientes', 'Sufficient domains'), 'Dominio': P('Dominio (satisfacción, afecto, florecimiento)', 'Domain (satisfaction, affect, flourishing)'),
+        'CategoriaCambio': P('Cambio respecto de la medición anterior', 'Change vs previous wave'), 'UsoRecomendaciones': P('Uso de recomendaciones', 'Use of recommendations'), 'EstadoSeguimiento': P('Estado del seguimiento', 'Follow-up status'),
         'MotivoAlerta': P('Motivo de alerta', 'Alert reason'), 'Categoria': P('Categoría de recomendación', 'Recommendation category'),
         'Origen': P('Origen', 'Source'), 'EstadoRecomendacion': P('Estado de la recomendación', 'Recommendation status'),
     },
@@ -98,7 +99,7 @@ T = {
     },
     'oe': {
         'OE1': P('Bienestar subjetivo y su evolución', 'Subjective wellbeing and its trend'), 'OE2': P('Interacción social significativa', 'Meaningful social interaction'),
-        'OE3': P('Actividad física y autocuidado', 'Physical activity and self-care'), 'OE4': P('Detección, seguimiento y recomendaciones', 'Detection, follow-up and recommendations'),
+        'OE3': P('Actividad física y autocuidado', 'Physical activity and self-care'), 'OE4': P('Detección de estudiantes con bajo bienestar', 'Detecting students with low wellbeing'),
     },
     'overview': {
         'title': P('Resumen ejecutivo', 'Executive summary'),
@@ -121,7 +122,7 @@ T = {
         'short': L('Satisfacción|Satisfaction', 'Evolución|Trend', 'Interacción|Interaction', 'Actividad|Activity', 'Semanal|Weekly', 'Integral|Overall', 'Niveles|Levels', 'Acompañamiento|Support'),
     },
     'fact': {
-        'bienestar': P('Bienestar subjetivo', 'Subjective wellbeing'), 'interaccion': P('Interacción social', 'Social interaction'), 'actividad': P('Actividad física', 'Physical activity'),
+        'bienestar': P('Bienestar subjetivo', 'Subjective wellbeing'), 'dominio': P('Suficiencia por dominio', 'Sufficiency by domain'), 'interaccion': P('Interacción social', 'Social interaction'), 'actividad': P('Actividad física', 'Physical activity'),
         'habito': P('Hábitos semanales', 'Weekly habits'), 'seguimiento': P('Seguimiento', 'Follow-up'), 'recomendacion': P('Recomendaciones', 'Recommendations'),
     },
     'explorer': {
@@ -156,7 +157,8 @@ T = {
     'recsAdmin': {
         'title': P('Recomendaciones emitidas', 'Recommendations issued'), 'subtitle': P('Resultados agregados por categoría, origen y estado.', 'Aggregates by category, source and status.'),
         'total': P('Total emitidas', 'Total issued'),
-        'note': P('El KPI-10 mide el uso que declara el estudiante, no el efecto en su bienestar. Los datos provienen del mart: ejecuta el ETL para ver los últimos cambios.', 'KPI-10 measures self-reported use, not the effect on wellbeing. Data comes from the mart: run the ETL to see the latest changes.'),
+        'note': P('El índice de aplicación mide el uso que declara el estudiante, no el efecto en su bienestar. Para ver si quienes aplican mejoran más, mira el Reporte 8, bloque B (asociación descriptiva, no causal). Los datos provienen del mart: ejecuta el ETL para ver los últimos cambios.', 'The uptake index measures self-reported use, not the effect on wellbeing. To see whether those who apply improve more, see Report 8 block B (a descriptive, non-causal association). Data comes from the mart: run the ETL to see the latest changes.'),
+        'index': P('Índice de aplicación (declarado)', 'Uptake index (self-reported)'), 'toReport': P('Ver el análisis en el Reporte 8', 'See the analysis in Report 8'),
         'byCategory': P('Por categoría', 'By category'), 'bySource': P('Por origen', 'By source'), 'byState': P('Por estado', 'By status'),
     },
     'recValue': {
@@ -186,9 +188,22 @@ T = {
         'title': P('Reglas y umbrales', 'Rules and thresholds'), 'subtitle': P('Calibra la suficiencia, las alertas y el semáforo.', 'Calibrate sufficiency, alerts and traffic lights.'),
         'warning': P('Estos cambios modifican el semáforo, las alertas y las recomendaciones. Después de cambiar reglas vuelve a ejecutar el ETL para recalcular el data mart.', 'These changes alter lights, alerts and recommendations. After changing rules, run the ETL again to recompute the data mart.'),
         'toEtl': P('Ir al ETL', 'Go to ETL'), 'readOnly': P('Modo docente: solo lectura.', 'Teacher mode: read only.'), 'rules': P('Reglas', 'Rules'),
-        'type': {'SUFICIENCIA': P('Suficiencia', 'Sufficiency'), 'ALERTA': P('Alerta', 'Alert')}, 'saveRules': P('Guardar reglas', 'Save rules'),
+        'type': {'SUFICIENCIA': P('Suficiencia', 'Sufficiency'), 'ALERTA': P('Alerta', 'Alert'), 'CAMBIO': P('Cambio entre mediciones', 'Change between waves'), 'RECOMENDACION': P('Recomendaciones por regla', 'Rule-based recommendations')}, 'saveRules': P('Guardar reglas', 'Save rules'),
         'thresholds': P('Umbrales del semáforo', 'Traffic-light thresholds'), 'proposal': P('Son propuestas del equipo que se calibrarán con una encuesta piloto.', 'Team proposals to be calibrated with a pilot survey.'),
         'lower': P('Menor es mejor', 'Lower is better'), 'higher': P('Mayor es mejor', 'Higher is better'), 'saveThresholds': P('Guardar umbrales', 'Save thresholds'), 'saved': P('Configuración guardada', 'Settings saved'),
+        'ai': {
+            'title': P('Asistente de IA', 'AI assistant'),
+            'intro': P('Elige quién redacta las recomendaciones. Las reglas del sistema deciden qué indicadores están en riesgo; la IA solo redacta y, si falla o no responde, se usan las reglas.', 'Choose who writes the recommendations. System rules decide which indicators are at risk; AI only writes the text and, if it fails or does not answer, the rules are used.'),
+            'provider': P('Proveedor', 'Provider'), 'free': P('Con capa gratuita o local', 'Free tier or local'), 'paid': P('De pago', 'Paid'),
+            'model': P('Modelo', 'Model'), 'baseUrl': P('URL base de la API', 'API base URL'), 'region': P('Región de AWS', 'AWS region'),
+            'baseOptional': P('Opcional: déjala vacía para usar la oficial.', 'Optional: leave empty to use the official one.'),
+            'key': P('Clave de API', 'API key'), 'keyStored': P('Hay una clave guardada (termina en {{end}}). Escribe otra solo para reemplazarla.', 'A key is stored (ends in {{end}}). Type another only to replace it.'),
+            'keyNeeded': P('Obligatoria. Se guarda cifrada y nunca se vuelve a mostrar.', 'Required. Stored encrypted and never shown again.'), 'keyOptional': P('Opcional para este proveedor.', 'Optional for this provider.'),
+            'deleteKey': P('Borrar la clave guardada', 'Delete the stored key'),
+            'privacy': P('Al proveedor solo se envía el estado de los indicadores, sin identidad del estudiante.', 'Only indicator status is sent to the provider, never student identity.'),
+            'save': P('Guardar asistente', 'Save assistant'), 'test': P('Probar conexión', 'Test connection'), 'testing': P('Probando…', 'Testing…'),
+            'testOk': P('Conexión correcta ({{ms}} ms). Ejemplo de respuesta:', 'Connection OK ({{ms}} ms). Sample reply:'), 'testFail': P('No se pudo conectar: {{error}}', 'Could not connect: {{error}}'),
+        },
     },
     'lab': {
         'title': P('Laboratorio SQL', 'SQL lab'), 'subtitle': P('Modo docente: demuestra los indicadores consultando el data mart.', 'Teacher mode: prove the indicators by querying the data mart.'),
@@ -202,7 +217,7 @@ T = {
         'antecedents': P('Antecedentes (4)', 'Prior studies (4)'), 'framework': P('Marco de referencia', 'Reference framework'),
         'frameworkNote': P('Las fuentes del marco son referencias conceptuales y metodológicas, no antecedentes empíricos.', 'Framework sources are conceptual and methodological references, not empirical prior studies.'),
         'trace': P('Trazabilidad antecedentes → objetivos → KPI', 'Traceability studies → objectives → KPI'), 'kpiTrace': P('Trazabilidad objetivo → KPI → medida → tabla', 'Traceability objective → KPI → measure → table'),
-        'measures': P('Definición de las 20 medidas', 'Definition of the 20 measures'), 'limits': P('Límites y riesgos', 'Limits and risks'), 'references': P('Referencias', 'References'),
+        'measures': P('Definición de las 24 medidas', 'Definition of the 24 measures'), 'limits': P('Límites y riesgos', 'Limits and risks'), 'references': P('Referencias', 'References'),
         'source': P('Fuente', 'Source'), 'design': P('Diseño y muestra', 'Design and sample'), 'variables': P('Variables', 'Variables'), 'finding': P('Hallazgo o aporte', 'Finding'),
         'use': P('Uso en el proyecto', 'Use in the project'), 'dimension': P('Variable o dimensión', 'Variable or dimension'), 'objective': P('Objetivo', 'Objective'),
         'formula': P('Fórmula (Σ ÷ Σ)', 'Formula (Σ ÷ Σ)'), 'table': P('Tabla', 'Table'), 'measure': P('Medida', 'Measure'), 'origin': P('Origen en el OLTP', 'OLTP origin'), 'calc': P('Cálculo', 'Calculation'),
@@ -266,7 +281,7 @@ T = {
     'myRecs': {
         'title': P('Mis recomendaciones', 'My recommendations'), 'subtitle': P('Sugerencias prácticas a partir de tus indicadores. No son un diagnóstico.', 'Practical suggestions from your indicators. Not a diagnosis.'),
         'generate': P('Pedir nuevas recomendaciones', 'Get new recommendations'), 'generated': P('Recomendaciones nuevas: {{count}}', 'New recommendations: {{count}}'),
-        'providerAi': P('Redactadas con inteligencia artificial (Amazon Bedrock).', 'Written with artificial intelligence (Amazon Bedrock).'),
+        'providerAi': P('Redactadas con inteligencia artificial ({{name}}).', 'Written with artificial intelligence ({{name}}).'),
         'providerRules': P('Redactadas con reglas del sistema, sin enviar datos fuera.', 'Written by system rules; no data leaves the system.'),
         'privacy': P('Solo se usa el estado de tus indicadores, sin tu identidad.', 'Only your indicator status is used, without your identity.'), 'fallback': P('La IA no respondió; se usaron las reglas.', 'AI did not respond; rules were used.'),
         'show': P('Mostrar', 'Show'), 'pendientes': P('Pendientes', 'Pending'), 'todas': P('Todas', 'All'), 'empty': P('No hay recomendaciones aquí', 'No recommendations here'),

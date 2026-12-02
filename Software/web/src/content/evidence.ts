@@ -65,7 +65,7 @@ export const TRACE: string[][] = [
     "Caída y recuperación del bienestar; depresión que persiste",
     "Tiempo (mediciones repetidas); alerta por caída entre mediciones",
     "OE1, OE4",
-    "KPI-01, KPI-08"
+    "KPI-01, KPI-05, KPI-08"
   ],
   [
     "Diener et al. (2010); OPHI (2023)",
@@ -79,7 +79,7 @@ export const TRACE: string[][] = [
     "Soledad asociada a menor satisfacción y mayor depresión",
     "Interacción social",
     "OE2",
-    "KPI-05, KPI-06"
+    "KPI-06"
   ],
   [
     "Cárdenas Carbajal et al. (2026)",
@@ -93,14 +93,14 @@ export const TRACE: string[][] = [
     "Importancia de las relaciones de calidad",
     "Interacción social significativa; valoración de las interacciones",
     "OE2",
-    "KPI-05, KPI-06"
+    "KPI-06"
   ],
   [
     "Conjunto de fuentes",
     "Los factores se estudian por separado y sin una herramienta integrada",
     "Seguimiento y recomendaciones con IA no predictiva",
     "OE4",
-    "KPI-08, KPI-09, KPI-10"
+    "KPI-08"
   ]
 ];
 export const MEASURE_DEFS: string[][] = [
@@ -223,6 +223,30 @@ export const MEASURE_DEFS: string[][] = [
     "RECOMENDACION.estado",
     "1 si el estudiante la marcó como aplicada; 0 si no",
     "Hecho_Recomendacion"
+  ],
+  [
+    "CambioSWLS",
+    "ENCUESTA_BIENESTAR, OLA_MEDICION, REGLA_BIENESTAR",
+    "+1 si el PuntajeSWLS mejora CAMBIO_RELEVANTE puntos o más respecto de la ola anterior; −1 si empeora esos puntos o más; 0 si se mantiene o es la primera ola",
+    "Hecho_Bienestar"
+  ],
+  [
+    "NroConVariacion",
+    "ENCUESTA_BIENESTAR",
+    "1 si el estudiante tiene una ola anterior con la que comparar; 0 en la primera ola",
+    "Hecho_Bienestar"
+  ],
+  [
+    "DominioSuficiente",
+    "PuntajeSWLS, BalanceAfectivo, PuntajeFlorecimiento y REGLA_BIENESTAR",
+    "1 si el dominio (satisfacción, afecto o florecimiento) alcanza su umbral de suficiencia; 0 si no",
+    "Hecho_Dominio"
+  ],
+  [
+    "NroEvaluaciones",
+    "ENCUESTA_BIENESTAR",
+    "1 por cada dominio evaluado en una encuesta completa (3 por encuesta); denominador de la suficiencia por dominio",
+    "Hecho_Dominio"
   ]
 ];
 export const LIMITS: string[] = [
@@ -231,7 +255,7 @@ export const LIMITS: string[] = [
   "Los umbrales del semáforo y de las reglas son propuestas del equipo; se calibrarán con la encuesta piloto.",
   "Los datos de esta aplicación son sintéticos: no describen a estudiantes reales.",
   "Correlación no es causalidad: las asociaciones mostradas son descriptivas.",
-  "El KPI-10 mide el uso que declara el estudiante, no el efecto en su bienestar."
+  "El índice de aplicación de recomendaciones mide el uso que declara el estudiante, no el efecto en su bienestar; la comparación con quienes no las aplican es descriptiva."
 ];
 export const REFERENCES: string[] = [
   "Cárdenas Carbajal, M. N., Alanya Pereyra, V. E., y Hoyos Pérez, D. Y. (2026). Actividad física y felicidad: Un estudio correlacional en estudiantes universitarios de la Universidad Nacional de Trujillo. EVSOS, 4(3), 84–105. https://doi.org/10.57175/evsos.v4i3.303",

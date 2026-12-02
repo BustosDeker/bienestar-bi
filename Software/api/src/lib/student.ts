@@ -8,6 +8,7 @@ import { hoy } from '../config.js';
 import { martPool, oltpPool, query } from './db.js';
 import { httpErr } from './errors.js';
 import { configKpi, type KpiId } from './kpi.js';
+import type { Estado } from './semaforo.js';
 import { estado, round2 } from './semaforo.js';
 
 export const CONSENT_VERSION = '1.0';
@@ -183,8 +184,9 @@ export async function closeWeek(cod: number, b: z.infer<typeof weekSchema>, lang
 
 export async function myResults(cod: number) {
   const m = { c: cod };
-  const [cfg, surveys, habits, inter, mins, follow, cons] = await Promise.all([
+  const [cfg, rulesRows, surveys, habits, inter, mins, follow, cons] = await Promise.all([
     configKpi(),
+    query<{ codigo: string; valor: number }>(oltpPool, 'SELECT codigo, valor FROM REGLA_BIENESTAR'),
     query<any>(martPool, `SELECT ola = o.numero, v.fecha_aplicacion, v.PuntajeSWLS, v.AfectoPositivo, v.AfectoNegativo, v.BalanceAfectivo,
         v.PuntajeFlorecimiento, v.DominiosSuficientes, v.BienestarSuficiente, v.AlertaBienestar, v.VariacionPuntajeSWLS
       FROM v_hechoBienestar v
@@ -216,38 +218,38 @@ export async function myResults(cod: number) {
   const sum = (f: (s: (typeof semanas)[number]) => number) => recent.reduce((a, s) => a + f(s), 0);
   const per = (f: (s: (typeof semanas)[number]) => number) => (recent.length ? round2(sum(f) / recent.length) : null);
   const nInt = sum((s) => s.NroInteracciones);
+  const rule = Object.fromEntries(rulesRows.map((r) => [r.codigo, r.valor])) as Record<string, number>;
   const ind = (codigo: KpiId, valor: number | null, variacion: number | null = null) =>
-    ({ codigo, nombre: cfg[codigo]!.nombre, valor, estado: estado(valor, cfg[codigo]), variacion });
+    ({ codigo: codigo as string, nombre: cfg[codigo]!.nombre, valor, estado: estado(valor, cfg[codigo]), variacion });
   const diff = (k: string) => (last && prev ? round2(last[k] - prev[k]) : null);
   const indicadores = [
     ind('KPI-01', last?.PuntajeSWLS ?? null, last?.VariacionPuntajeSWLS ?? null),
     ind('KPI-02', last?.BalanceAfectivo ?? null, diff('BalanceAfectivo')),
     ind('KPI-03', last?.PuntajeFlorecimiento ?? null, diff('PuntajeFlorecimiento')),
-    ind('KPI-05', per((s) => s.HorasSemana)),
-    ind('KPI-06', nInt ? round2(sum((s) => s.ValoracionInteraccion) / nInt) : null),
+    ind('KPI-06', per((s) => s.HorasSemana)),
+    // la valoración promedio no es un KPI: no tiene semáforo, solo una regla de recomendación (REC_VALORACION)
+    { codigo: 'VALORACION', nombre: 'Valoración de las interacciones', valor: nInt ? round2(sum((s) => s.ValoracionInteraccion) / nInt) : null, estado: null as Estado | null, variacion: null as number | null },
     ind('KPI-07', per((s) => s.DiasActividadFisica)),
   ];
   const racha = (ok: (s: (typeof semanas)[number]) => boolean) => { let n = 0; for (let i = semanas.length - 1; i >= 0 && ok(semanas[i]!); i--) n++; return n; };
   return {
     encuestas, semanas, indicadores,
     resumen: { semanasConsideradas: recent.length, HorasSignificativas: per((s) => s.HorasSignificativas), MinutosActividad: per((s) => s.MinutosActividad) },
-    rachas: { actividad: racha((s) => s.DiasActividadFisica >= cfg['KPI-07']!.umbral_regular), interaccion: racha((s) => s.HorasSemana >= cfg['KPI-05']!.umbral_regular) },
+    rachas: { actividad: racha((s) => s.DiasActividadFisica >= rule.REC_DIAS!), interaccion: racha((s) => s.HorasSemana >= rule.REC_HORAS!) },
     seguimientos: follow.map((f) => ({ ...f, fecha_apertura: iso(f.fecha_apertura), fecha_cierre: iso(f.fecha_cierre) })),
     alerta: Boolean(last?.AlertaBienestar), consentimiento: cons,
   };
 }
 
 export async function aiInput(cod: number, lang: Lang): Promise<AiInput> {
-  const [r, cfg, [suf]] = await Promise.all([
-    myResults(cod), configKpi(),
-    query<any>(oltpPool, "SELECT valor FROM REGLA_BIENESTAR WHERE codigo = 'SUF_AFECTO'"),
-  ]);
+  const [r, rulesRows] = await Promise.all([myResults(cod), query<{ codigo: string; valor: number }>(oltpPool, 'SELECT codigo, valor FROM REGLA_BIENESTAR')]);
+  const rule = Object.fromEntries(rulesRows.map((x) => [x.codigo, x.valor])) as Record<string, number>;
   return {
     lang, indicadores: r.indicadores,
     dominiosSuficientes: r.encuestas.at(-1)?.DominiosSuficientes ?? null,
     alerta: r.alerta,
     seguimientoAbierto: r.seguimientos.some((s: any) => s.estado !== 'CERRADO'),
-    umbrales: { horas: cfg['KPI-05']!.umbral_regular, valoracion: cfg['KPI-06']!.umbral_regular, dias: cfg['KPI-07']!.umbral_regular, balance: suf.valor },
+    umbrales: { horas: rule.REC_HORAS!, valoracion: rule.REC_VALORACION!, dias: rule.REC_DIAS!, balance: rule.SUF_AFECTO! },
   };
 }
 

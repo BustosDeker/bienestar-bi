@@ -88,13 +88,15 @@ const ACTS: [string, string[]][] = [['Actividad física', ['Caminata', 'Deporte 
 const INTENS = ['Leve', 'Moderada', 'Vigorosa'];
 const SEXOS = ['F', 'M'];
 const OLAS = [1, 2, 3];
+const DOMINIOS = ['Satisfacción', 'Afecto', 'Florecimiento'];
 const EN: Record<string, string> = {
   '18 a 20': '18–20', '21 a 23': '21–23', '24 o más': '24+', Bajo: 'Low', Medio: 'Middle', Alto: 'High', 'No informa': 'Not reported',
   Familia: 'Family', Amistades: 'Friends', Pareja: 'Partner', 'Compañeros de estudio': 'Classmates', Presencial: 'In person', Virtual: 'Online',
   'Actividad física': 'Physical activity', Autocuidado: 'Self-care', Caminata: 'Walking', 'Deporte colectivo': 'Team sport', Gimnasio: 'Gym',
   'Yoga o estiramiento': 'Yoga or stretching', 'Meditación o respiración': 'Meditation or breathing', Leve: 'Light', Moderada: 'Moderate', Vigorosa: 'Vigorous',
   Abierto: 'Open', 'En contacto': 'In contact', Derivado: 'Referred', Cerrado: 'Closed', Interacción: 'Interaction', Actividad: 'Activity', Apoyo: 'Support',
-  Regla: 'System rule', IA: 'Artificial intelligence', Nueva: 'New', Vista: 'Seen', Aplicada: 'Applied', Descartada: 'Dismissed',
+  Regla: 'System rule', IA: 'Artificial intelligence', 'Aplicó': 'Applied', 'No aplicó': 'Did not apply', 'Sin recomendaciones': 'No recommendations',
+  Satisfacción: 'Satisfaction', Afecto: 'Affect', Florecimiento: 'Flourishing', Nueva: 'New', Vista: 'Seen', Aplicada: 'Applied', Descartada: 'Dismissed',
 };
 const tx = (c: Ctx, v: string) => (c.es ? v : EN[v] ?? v);
 const sexo = (c: Ctx, s: string) => (s === 'F' ? L(c, 'Femenino', 'Female') : L(c, 'Masculino', 'Male'));
@@ -128,7 +130,7 @@ async function r1(c: Ctx): Promise<Built> {
 }
 
 /* 2. Evolución del bienestar por medición */
-async function r2(c: Ctx): Promise<Built> {
+async function r2base(c: Ctx): Promise<Built> {
   const p: Params = {}; const conds = [...baseConds(c, p), 'c.OlaMedicion IS NOT NULL'];
   const a = await cube(c, 'Reporte 2, bloque A: SWLS por escuela y medición (incluye la variación individual media)', 'bienestar', ['p.Facultad', 'p.Escuela'], FACTS.bienestar.ola,
     `${ratio('PuntajeSWLS', 'NroEncuestas')}, variacionIndividual = CAST(AVG(h.VariacionPuntajeSWLS * 1.0) AS DECIMAL(9,2))`, conds, p);
@@ -160,6 +162,28 @@ async function r2(c: Ctx): Promise<Built> {
         columns: [...mcols, { key: 'var', label: varLabel }], rows: await schoolRows(c, build(b, 'KPI-08', false)) },
     ],
   };
+}
+
+/** Bloque C del reporte 2: cuántos mejoran, se mantienen o empeoran respecto de la medición anterior (KPI-05). */
+async function r2(c: Ctx): Promise<Built> {
+  const base = await r2base(c);
+  const p: Params = {}; const conds = [...baseConds(c, p), 'c.OlaMedicion IS NOT NULL'];
+  const q = await cube(c, 'Reporte 2, bloque C: cambio del SWLS entre mediciones (KPI-05)', 'bienestar', ['nb.CategoriaCambio'], FACTS.bienestar.ola,
+    `v = SUM(h.NroEncuestas), conv = SUM(h.NroConVariacion), idx = CAST(SUM(h.CambioSWLS) * 1.0 / NULLIF(SUM(h.NroConVariacion), 0) AS DECIMAL(9,2))`, conds, p);
+  const counts = (key: string) => byCols(OLAS, (o) => count(q.get([key], o)));
+  const rows: Row[] = [
+    { type: 'data', label: L(c, 'Mejoraron', 'Improved'), cells: counts('Mejora') },
+    { type: 'data', label: L(c, 'Se mantuvieron', 'Stayed the same'), cells: counts('Estable') },
+    { type: 'data', label: L(c, 'Empeoraron', 'Worsened'), cells: counts('Deterioro') },
+    { type: 'subtotal', label: L(c, 'Con medición previa', 'With a previous wave'), cells: byCols(OLAS, (o) => { const r = q.get([], o); return r ? count({ ...r, v: r.conv }) : { v: 0, int: true }; }) },
+    { type: 'total', label: L(c, 'KPI-05 Índice de cambio neto', 'KPI-05 Net change index'), cells: byCols(OLAS, (o) => { const r = q.get([], o); return cell(c, r && { ...r, v: r.idx }, 'KPI-05', { signed: true }); }) },
+  ];
+  base.blocks.push({ title: L(c, 'CAMBIO DEL SWLS ENTRE MEDICIONES', 'SWLS CHANGE BETWEEN WAVES'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Cambio relevante respecto de la medición anterior', 'Relevant change vs previous wave'),
+    columns: cols(OLAS.map(String), wave(c)), rows });
+  base.measures = [...base.measures, 'CambioSWLS', 'NroConVariacion'];
+  base.note += ' ' + L(c, 'Bloque C: mejora o deterioro es un cambio del SWLS de CAMBIO_RELEVANTE puntos o más; KPI-05 = ΣCambioSWLS ÷ ΣNroConVariacion (de −1 a +1). La primera medición no tiene con qué compararse.',
+    'Block C: improvement or decline is an SWLS change of CAMBIO_RELEVANTE points or more; KPI-05 = ΣCambioSWLS ÷ ΣNroConVariacion (−1 to +1). The first wave has nothing to compare with.');
+  return base;
 }
 
 /** Drill-across: numerador de un hecho (solo semanas cerradas) ÷ semanas cerradas, por una dimensión del estudiante. */
@@ -286,23 +310,23 @@ async function r6(c: Ctx): Promise<Built> {
   const ms: [string, string, string][] = [
     ['KPI-01', 'PuntajeSWLS', L(c, 'Satisfacción (SWLS)', 'Satisfaction (SWLS)')], ['KPI-02', 'BalanceAfectivo', L(c, 'Balance afectivo', 'Affect balance')],
     ['KPI-03', 'PuntajeFlorecimiento', L(c, 'Florecimiento', 'Flourishing')], ['KPI-04', 'BienestarSuficiente', L(c, 'Índice de bienestar suficiente', 'Sufficient wellbeing index')],
-    ['KPI-08', 'AlertaBienestar', L(c, 'Índice de seguimiento', 'Follow-up index')]];
-  const q = await cube(c, 'Reporte 6: bienestar integral por escuela (KPI-01 a KPI-04 y KPI-08)', 'bienestar', ['p.Facultad', 'p.Escuela'], null,
-    ms.map(([, m]) => `${m} = CAST(SUM(h.${m}) * 1.0 / NULLIF(SUM(h.NroEncuestas), 0) AS DECIMAL(9,2))`).join(',\n       '), conds, p);
+    ['KPI-05', 'CambioSWLS', L(c, 'Índice de cambio neto', 'Net change index')], ['KPI-08', 'AlertaBienestar', L(c, 'Índice de alerta', 'Alert index')]];
+  const q = await cube(c, 'Reporte 6: bienestar integral por escuela (KPI-01 a KPI-05 y KPI-08)', 'bienestar', ['p.Facultad', 'p.Escuela'], null,
+    ms.map(([, m]) => `${m} = CAST(SUM(h.${m}) * 1.0 / NULLIF(SUM(h.${m === 'CambioSWLS' ? 'NroConVariacion' : 'NroEncuestas'}), 0) AS DECIMAL(9,2))`).join(',\n       '), conds, p);
   return {
-    medicion: med, measures: ['PuntajeSWLS', 'BalanceAfectivo', 'PuntajeFlorecimiento', 'BienestarSuficiente', 'AlertaBienestar', 'NroEncuestas'],
+    medicion: med, measures: ['PuntajeSWLS', 'BalanceAfectivo', 'PuntajeFlorecimiento', 'BienestarSuficiente', 'CambioSWLS', 'NroConVariacion', 'AlertaBienestar', 'NroEncuestas'],
     title: L(c, 'Bienestar integral por escuela', 'Overall wellbeing by school'),
-    note: L(c, 'Cada columna es la suma de su medida entre ΣNroEncuestas; el color es el semáforo del KPI. En el índice de seguimiento, menor es mejor.', 'Each column is its measure sum over ΣNroEncuestas; colour is the KPI light. For the follow-up index, lower is better.'),
+    note: L(c, 'Cada columna es la suma de su medida entre ΣNroEncuestas; el color es el semáforo del KPI. En el índice de alerta, menor es mejor; el cambio neto usa ΣNroConVariacion.', 'Each column is its measure sum over ΣNroEncuestas; colour is the KPI light. For the alert index, lower is better; net change uses ΣNroConVariacion.'),
     blocks: [{ title: L(c, 'RESUMEN DE BIENESTAR INTEGRAL', 'OVERALL WELLBEING SUMMARY'), subtitle: sub(c, med), colGroup: L(c, 'Indicador', 'Indicator'), rowHeader: L(c, 'Escuela', 'School'),
       columns: ms.map(([kpi, key, label]) => ({ key, label, kpi })),
       rows: await schoolRows(c, (keys) => { const r = q.get(keys); return Object.fromEntries(ms.map(([kpi, m]) => [m, cell(c, r && { ...r, v: r[m] }, kpi, { signed: m === 'BalanceAfectivo' })])); }) }],
   };
 }
 
-/* 7. Encuestas según el nivel de bienestar */
+/* 7. Encuestas según el nivel de bienestar y suficiencia por dominio */
 async function r7(c: Ctx): Promise<Built> {
   const p: Params = {}; const conds = [...baseConds(c, p), 'c.OlaMedicion IS NOT NULL'];
-  const q = await cube(c, 'Reporte 7: encuestas por nivel de bienestar y medición', 'bienestar', ['nb.CategoriaBienestar', 'nb.DominiosSuficientes'], FACTS.bienestar.ola, 'v = SUM(h.NroEncuestas)', conds, p);
+  const q = await cube(c, 'Reporte 7, bloque A: encuestas por nivel de bienestar y medición', 'bienestar', ['nb.CategoriaBienestar', 'nb.DominiosSuficientes'], FACTS.bienestar.ola, 'v = SUM(h.NroEncuestas)', conds, p);
   const cells = (keys: (string | number)[]) => byCols(OLAS, (o) => count(q.get(keys, o)));
   const dom = (d: number) => (d === 0 ? L(c, 'Ningún dominio suficiente', 'No sufficient domain') : d === 1 ? L(c, '1 dominio suficiente', '1 sufficient domain') : L(c, `${d} dominios suficientes`, `${d} sufficient domains`));
   const rows: Row[] = [];
@@ -314,12 +338,30 @@ async function r7(c: Ctx): Promise<Built> {
     rows.push({ type: 'subtotal', label: total, cells: cells([cat]) });
   }
   rows.push({ type: 'total', label: L(c, 'Total de encuestas', 'Total surveys'), cells: cells([]) });
+
+  // Bloque B: suficiencia por dominio y medición
+  const d = await cube(c, 'Reporte 7, bloque B: índice de suficiencia por dominio y medición', 'dominio', ['dd.Dominio'], FACTS.dominio.ola, ratio('DominioSuficiente', 'NroEvaluaciones'), conds, p);
+  const rowsB: Row[] = [
+    ...DOMINIOS.map((x): Row => ({ type: 'data', label: tx(c, x), cells: byCols(OLAS, (o) => cell(c, d.get([x], o))) })),
+    { type: 'total', label: L(c, 'Todos los dominios', 'All domains'), cells: byCols(OLAS, (o) => cell(c, d.get([], o))) },
+  ];
+  // Bloque C: suficiencia por dominio y escuela en la medición elegida (¿qué dominio falla en cada escuela?)
+  const med = c.ola ?? c.ultima;
+  const p2: Params = {}; const conds2 = [...baseConds(c, p2), `${FACTS.dominio.ola} = @ola`]; p2.ola = med;
+  const e = await cube(c, 'Reporte 7, bloque C: índice de suficiencia por escuela y dominio', 'dominio', ['p.Facultad', 'p.Escuela'], 'dd.Dominio', ratio('DominioSuficiente', 'NroEvaluaciones'), conds2, p2);
   return {
-    medicion: null, measures: ['NroEncuestas', 'BienestarSuficiente'],
+    medicion: null, measures: ['NroEncuestas', 'BienestarSuficiente', 'DominioSuficiente', 'NroEvaluaciones'],
     title: L(c, 'Encuestas según el nivel de bienestar', 'Surveys by wellbeing level'),
-    note: L(c, 'ΣNroEncuestas por número de dominios suficientes. El total con bienestar suficiente entre el total de encuestas es el KPI-04.', 'ΣNroEncuestas by number of sufficient domains. Sufficient total over all surveys is KPI-04.'),
-    blocks: [{ title: L(c, 'ENCUESTAS SEGÚN EL NIVEL DE BIENESTAR', 'SURVEYS BY WELLBEING LEVEL'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Nivel', 'Level'),
-      columns: cols(OLAS.map(String), wave(c)), rows }],
+    note: L(c, 'Bloque A: ΣNroEncuestas por dominios suficientes; el total con bienestar suficiente entre el total es el KPI-04. Bloques B y C: ΣDominioSuficiente ÷ ΣNroEvaluaciones (de 0 a 1), es decir, en qué dominio falla la suficiencia.',
+      'Block A: ΣNroEncuestas by sufficient domains; sufficient total over all is KPI-04. Blocks B and C: ΣDominioSuficiente ÷ ΣNroEvaluaciones (0 to 1), i.e. which domain fails sufficiency.'),
+    blocks: [
+      { title: L(c, 'ENCUESTAS SEGÚN EL NIVEL DE BIENESTAR', 'SURVEYS BY WELLBEING LEVEL'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Nivel', 'Level'),
+        columns: cols(OLAS.map(String), wave(c)), rows },
+      { title: L(c, 'SUFICIENCIA POR DOMINIO Y MEDICIÓN', 'SUFFICIENCY BY DOMAIN AND WAVE'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Dominio', 'Domain'),
+        columns: cols(OLAS.map(String), wave(c)), rows: rowsB },
+      { title: L(c, 'SUFICIENCIA POR ESCUELA Y DOMINIO', 'SUFFICIENCY BY SCHOOL AND DOMAIN'), subtitle: sub(c, med), colGroup: L(c, 'Dominio', 'Domain'), rowHeader: L(c, 'Escuela', 'School'),
+        columns: cols(DOMINIOS, (k) => tx(c, k)), rows: await schoolRows(c, (keys) => byCols(DOMINIOS, (k) => cell(c, e.get(keys, k)))) },
+    ],
   };
 }
 
@@ -342,20 +384,37 @@ async function r8(c: Ctx): Promise<Built> {
     ...(await section('Reporte 8: recomendaciones según su origen', L(c, 'Recomendaciones según su origen', 'Recommendations by source'), 'recomendacion', 'dr.Origen', m(['Regla', 'IA']), 'NroRecomendaciones', tr)),
     ...(await section('Reporte 8: recomendaciones según su estado', L(c, 'Recomendaciones según su estado', 'Recommendations by status'), 'recomendacion', 'dr.Estado', m(['Nueva', 'Vista', 'Aplicada', 'Descartada']), 'NroRecomendaciones', tr)),
   ];
-  for (const [kpi, fact, num, den, label] of [
-    ['KPI-09', 'seguimiento', 'NroSeguimientosCerrados', 'NroSeguimientos', L(c, 'KPI-09 Índice de cierre de seguimientos', 'KPI-09 Follow-up closing index')],
-    ['KPI-10', 'recomendacion', 'NroRecomendacionesAplicadas', 'NroRecomendaciones', L(c, 'KPI-10 Índice de aplicación de recomendaciones', 'KPI-10 Recommendation uptake index')]] as const) {
+  for (const [fact, num, den, label] of [
+    ['seguimiento', 'NroSeguimientosCerrados', 'NroSeguimientos', L(c, 'Índice de cierre de seguimientos', 'Follow-up closing index')],
+    ['recomendacion', 'NroRecomendacionesAplicadas', 'NroRecomendaciones', L(c, 'Índice de aplicación de recomendaciones (declarado)', 'Recommendation uptake index (self-reported)')]] as const) {
     const p: Params = {}; const conds = baseConds(c, p);
-    const q = await cube(c, `Reporte 8: ${kpi} por medición`, fact, [], FACTS[fact].ola, ratio(num, den), conds, p);
-    rows.push({ type: 'total', label, cells: byCols(OLAS, (o) => cell(c, q.get([], o), kpi)) });
+    const q = await cube(c, `Reporte 8: ${label} por medición`, fact, [], FACTS[fact].ola, ratio(num, den), conds, p);
+    rows.push({ type: 'total', label, cells: byCols(OLAS, (o) => cell(c, q.get([], o))) });
   }
+  // Bloque B: ¿cambia distinto el SWLS de quienes aplicaron recomendaciones? (descriptivo, no causal)
+  const p: Params = {}; const conds = [...baseConds(c, p), 'c.OlaMedicion IS NOT NULL'];
+  const u = await cube(c, 'Reporte 8, bloque B: cambio neto según el uso de recomendaciones', 'bienestar', ['nb.UsoRecomendaciones'], FACTS.bienestar.ola,
+    `conv = SUM(h.NroConVariacion), idx = CAST(SUM(h.CambioSWLS) * 1.0 / NULLIF(SUM(h.NroConVariacion), 0) AS DECIMAL(9,2)), v = SUM(h.NroConVariacion)`, conds, p);
+  const usos = ['Aplicó', 'No aplicó', 'Sin recomendaciones'];
+  const rowsB: Row[] = [
+    { type: 'group', label: L(c, 'KPI-05 Índice de cambio neto', 'KPI-05 Net change index'), cells: {} },
+    ...usos.map((x): Row => ({ type: 'data', label: tx(c, x), cells: byCols(OLAS, (o) => { const r = u.get([x], o); return cell(c, r && { ...r, v: r.idx }, 'KPI-05', { signed: true }); }) })),
+    { type: 'total', label: L(c, 'Todos', 'All'), cells: byCols(OLAS, (o) => { const r = u.get([], o); return cell(c, r && { ...r, v: r.idx }, 'KPI-05', { signed: true }); }) },
+    { type: 'group', label: L(c, 'Encuestas con medición previa', 'Surveys with a previous wave'), cells: {} },
+    ...usos.map((x): Row => ({ type: 'data', label: tx(c, x), cells: byCols(OLAS, (o) => count(u.get([x], o))) })),
+    { type: 'subtotal', label: L(c, 'Total con medición previa', 'Total with a previous wave'), cells: byCols(OLAS, (o) => count(u.get([], o))) },
+  ];
   return {
-    medicion: null, measures: ['NroSeguimientos', 'NroSeguimientosCerrados', 'NroRecomendaciones', 'NroRecomendacionesAplicadas'],
+    medicion: null, measures: ['NroSeguimientos', 'NroSeguimientosCerrados', 'NroRecomendaciones', 'NroRecomendacionesAplicadas', 'CambioSWLS', 'NroConVariacion'],
     title: L(c, 'Seguimientos y recomendaciones', 'Follow-ups and recommendations'),
-    note: L(c, 'La medición de un seguimiento o recomendación es la última ola iniciada en su fecha. La aplicación de una recomendación es la que declara el propio estudiante: el KPI-10 mide uso, no efecto en el bienestar.',
-      'A follow-up or recommendation belongs to the latest wave started by its date. Uptake is self-reported: KPI-10 measures use, not effect on wellbeing.'),
-    blocks: [{ title: L(c, 'SEGUIMIENTOS Y RECOMENDACIONES POR MEDICIÓN', 'FOLLOW-UPS AND RECOMMENDATIONS BY WAVE'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Concepto', 'Item'),
-      columns: cols(OLAS.map(String), wave(c)), rows }],
+    note: L(c, 'La medición de un seguimiento o recomendación es la última ola iniciada en su fecha. Los índices de cierre y de aplicación son de gestión (la aplicación la declara el estudiante: mide uso, no efecto). Bloque B: compara el cambio neto de quienes aplicaron recomendaciones desde su medición anterior con el de quienes no; es una asociación descriptiva, no una prueba de causalidad (quien aplica puede ser quien ya venía mejorando).',
+      'A follow-up or recommendation belongs to the latest wave started by its date. Closing and uptake indexes are management figures (uptake is self-reported: use, not effect). Block B compares the net change of students who applied recommendations since their previous wave with those who did not; a descriptive association, not proof of causality (those who apply may already be improving).'),
+    blocks: [
+      { title: L(c, 'SEGUIMIENTOS Y RECOMENDACIONES POR MEDICIÓN', 'FOLLOW-UPS AND RECOMMENDATIONS BY WAVE'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Concepto', 'Item'),
+        columns: cols(OLAS.map(String), wave(c)), rows },
+      { title: L(c, 'CAMBIO DEL SWLS SEGÚN EL USO DE RECOMENDACIONES', 'SWLS CHANGE BY USE OF RECOMMENDATIONS'), subtitle: sub(c, null), colGroup: L(c, 'Medición', 'Wave'), rowHeader: L(c, 'Uso de recomendaciones desde la medición anterior', 'Use of recommendations since the previous wave'),
+        columns: cols(OLAS.map(String), wave(c)), rows: rowsB },
+    ],
   };
 }
 

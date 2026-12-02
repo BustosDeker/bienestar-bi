@@ -5,8 +5,9 @@ import { ErrorState, Loading, PageHeader, Warning, useTitle } from '../component
 import { useAuth } from '../lib/auth';
 import { useGet, useSend } from '../lib/hooks';
 import type { ConfigKpi } from '../lib/types';
+import { AiSettings, type AiSettingsData } from './AiSettings';
 
-interface Rule { codigo: string; tipo: 'SUFICIENCIA' | 'ALERTA'; descripcion: string; valor: number }
+interface Rule { codigo: string; tipo: 'SUFICIENCIA' | 'ALERTA' | 'CAMBIO' | 'RECOMENDACION'; descripcion: string; valor: number }
 
 function Rules({ data, readOnly }: { data: Rule[]; readOnly: boolean }) {
   const { t } = useTranslation();
@@ -15,7 +16,7 @@ function Rules({ data, readOnly }: { data: Rule[]; readOnly: boolean }) {
   return (
     <form className="card space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate({ reglas: data.map((r) => ({ codigo: r.codigo, valor: Number(values[r.codigo]) })) }); }}>
       <h2 className="text-section">{t('config.rules')} (REGLA_BIENESTAR)</h2>
-      {(['SUFICIENCIA', 'ALERTA'] as const).map((tipo) => (
+      {(['SUFICIENCIA', 'ALERTA', 'CAMBIO', 'RECOMENDACION'] as const).map((tipo) => (
         <fieldset key={tipo} className="space-y-2">
           <legend className="label">{t(`config.type.${tipo}`)}</legend>
           {data.filter((r) => r.tipo === tipo).map((r) => (
@@ -62,6 +63,7 @@ export default function Config() {
   const readOnly = useAuth((s) => s.user?.rol !== 'BIENESTAR');
   const rules = useGet<Rule[]>('reglas', '/api/config/reglas');
   const kpi = useGet<ConfigKpi[]>('config-kpi', '/api/config/kpi');
+  const ai = useGet<AiSettingsData>('config-ia', '/api/config/ia');
   return (
     <div className="space-y-4">
       <PageHeader title={t('config.title')} subtitle={t('config.subtitle')} />
@@ -73,6 +75,7 @@ export default function Config() {
         {rules.data && <Rules key={rules.dataUpdatedAt} data={rules.data} readOnly={readOnly} />}
         {kpi.data && <Thresholds key={kpi.dataUpdatedAt} data={kpi.data} readOnly={readOnly} />}
       </div>
+      {ai.data && <AiSettings key={ai.dataUpdatedAt} data={ai.data} readOnly={readOnly} />}
     </div>
   );
 }

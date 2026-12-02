@@ -2,7 +2,7 @@ export type Estado = 'bueno' | 'regular' | 'malo' | null | undefined;
 export interface Umbral { sentido: 'MAYOR' | 'MENOR'; umbral_bueno: number; umbral_regular: number }
 export interface ConfigKpi extends Umbral { kpi: string; nombre: string }
 export interface Meta {
-  hoy: string; k: number; ia: 'rules' | 'bedrock'; periodos: string[];
+  hoy: string; k: number; ia: string; periodos: string[];
   olas: { numero: number; periodo: string; inicio: string; fin: string }[];
   programas: { Facultad: string; Escuela: string }[];
   vinculos: { id: number; nombre: string }[]; modalidades: { id: number; nombre: string }[];

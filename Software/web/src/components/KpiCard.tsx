@@ -51,7 +51,6 @@ export default function KpiCard({ kpi, index, periodo }: { kpi: Kpi; index: numb
             {v === null ? t('kpi.noPrev') : <span>{fmtSigned(v)} {t('kpi.vsWaves', { last: kpi.variacionDe![0], prev: kpi.variacionDe![1] })}{better === null ? '' : ` · ${better ? t('kpi.better') : t('kpi.worse')}`}</span>}
           </p>
           {points.length > 1 && <Sparkline values={points.map((p) => p.valor!)} color={color} label={t('kpi.sparkLabel', { id: kpi.id })} />}
-          {kpi.id === 'KPI-10' && <p className="text-label text-muted">{t('kpi.note10')}</p>}
         </>
       )}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 border-t border-line pt-1">

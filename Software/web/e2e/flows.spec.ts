@@ -102,10 +102,10 @@ test('ejecutar el ETL y ver la auditoría', async ({ page }) => {
   await expect(page.getByText('DQ-01 · Encuestas con 25 respuestas')).toBeVisible();
 });
 
-test('10 KPI con semáforo, consulta SQL y mismo valor en el laboratorio y en el reporte 6', async ({ page }) => {
+test('8 KPI con semáforo, consulta SQL y mismo valor en el laboratorio y en el reporte 6', async ({ page }) => {
   await login(page, BIENESTAR);
   await page.goto('/');
-  await expect(page.locator('article[data-kpi]')).toHaveCount(10);
+  await expect(page.locator('article[data-kpi]')).toHaveCount(8);
   const card = page.locator('article[data-kpi="KPI-01"]');
   await expect(card.getByText(/^\s*(Bueno|Regular|Malo)$/)).toBeVisible();
   const value = (await card.getByTestId('kpi-value').textContent())!;
@@ -170,7 +170,7 @@ test('configuración, drivers, recomendaciones y evidencia', async ({ page }) =>
   await page.goto('/drivers');
   await expect(page.getByText('Correlación no es causalidad.')).toBeVisible();
   await page.goto('/recomendaciones');
-  await expect(page.locator('article[data-kpi="KPI-10"]')).toBeVisible();
+  await expect(page.getByTestId('rec-index')).toBeVisible();
   await page.goto('/evidencia');
   await expect(page.getByRole('heading', { name: 'Antecedentes (4)' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Marco de referencia' })).toBeVisible();
@@ -188,7 +188,7 @@ test('modo docente: sin seguimientos ni cambios de reglas', async ({ page }) => 
 test('paleta Ctrl+K, idioma y tema', async ({ page }) => {
   await login(page, BIENESTAR);
   await page.goto('/');
-  await expect(page.locator('article[data-kpi]')).toHaveCount(10);
+  await expect(page.locator('article[data-kpi]')).toHaveCount(8);
   await page.keyboard.press('Control+k');
   await expect(page.getByPlaceholder('Escribe una página o acción…')).toBeFocused();
   await page.keyboard.type('Evidencia');
@@ -200,4 +200,24 @@ test('paleta Ctrl+K, idioma y tema', async ({ page }) => {
   await page.keyboard.press('Control+k');
   await page.getByRole('option', { name: 'Toggle light or dark theme' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
+});
+
+test('Bienestar elige el proveedor de IA y su clave desde la aplicación', async ({ page }) => {
+  await login(page, BIENESTAR);
+  await page.goto('/configuracion');
+  await expect(page.getByRole('heading', { name: /Asistente de IA/ })).toBeVisible();
+  await page.getByLabel('Proveedor').selectOption('custom');
+  await page.getByLabel('Modelo').fill('mi-modelo');
+  await page.getByLabel('URL base de la API').fill('http://127.0.0.1:1/v1');
+  await page.getByLabel('Clave de API').fill('sk-prueba-1234');
+  await page.getByRole('button', { name: 'Probar conexión' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No se pudo conectar' })).toBeVisible();
+  await page.screenshot({ path: process.env.IA_SHOT ?? 'test-results/ia.png' });
+  await page.getByRole('button', { name: 'Guardar asistente' }).click();
+  await expect(page.getByText('Hay una clave guardada (termina en 1234)')).toBeVisible();
+  // vuelve a solo reglas para no alterar la demostración
+  await page.getByLabel('Proveedor').selectOption('rules');
+  await page.getByRole('button', { name: 'Guardar asistente' }).click();
+  await page.reload();
+  await expect(page.getByLabel('Proveedor')).toHaveValue('rules');
 });

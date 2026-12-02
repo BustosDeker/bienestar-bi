@@ -1,8 +1,9 @@
 /** Modelo analítico del informe: 6 hechos, 20 medidas, 8 dimensiones y la matriz medidas × dimensiones (Tabla 19). */
-export type Fact = 'bienestar' | 'interaccion' | 'actividad' | 'habito' | 'seguimiento' | 'recomendacion';
+export type Fact = 'bienestar' | 'dominio' | 'interaccion' | 'actividad' | 'habito' | 'seguimiento' | 'recomendacion';
 
 export const FACTS: Record<Fact, { table: string; ola: string; joins: string[] }> = {
-  bienestar: { table: 'Hecho_Bienestar', ola: 'CAST(c.OlaMedicion AS INT)', joins: ['JOIN DimNivelBienestar nb ON nb.KeyNivel = h.KeyNivel'] },
+  bienestar: { table: 'Hecho_Bienestar', ola: 'CAST(c.OlaMedicion AS INT)', joins: ['JOIN DimTrayectoria nb ON nb.KeyTrayectoria = h.KeyTrayectoria'] },
+  dominio: { table: 'Hecho_Dominio', ola: 'CAST(c.OlaMedicion AS INT)', joins: ['JOIN DimDominio dd ON dd.KeyDominio = h.KeyDominio'] },
   interaccion: { table: 'Hecho_Interaccion', ola: 'c.MedicionHabitos', joins: ['JOIN DimInteraccionSocial i ON i.KeyInteraccion = h.KeyInteraccion'] },
   actividad: { table: 'Hecho_Actividad', ola: 'c.MedicionHabitos', joins: ['JOIN DimActividad a ON a.KeyActividad = h.KeyActividad'] },
   habito: { table: 'Hecho_HabitoSemanal', ola: 'c.MedicionHabitos', joins: [] },
@@ -13,7 +14,8 @@ export const FACTS: Record<Fact, { table: string; ola: string; joins: string[] }
 export const MEASURES = {
   PuntajeSWLS: 'bienestar', AfectoPositivo: 'bienestar', AfectoNegativo: 'bienestar', BalanceAfectivo: 'bienestar',
   PuntajeFlorecimiento: 'bienestar', BienestarSuficiente: 'bienestar', AlertaBienestar: 'bienestar',
-  VariacionPuntajeSWLS: 'bienestar', NroEncuestas: 'bienestar',
+  VariacionPuntajeSWLS: 'bienestar', CambioSWLS: 'bienestar', NroConVariacion: 'bienestar', NroEncuestas: 'bienestar',
+  DominioSuficiente: 'dominio', NroEvaluaciones: 'dominio',
   HorasSignificativas: 'interaccion', ValoracionInteraccion: 'interaccion', NroInteracciones: 'interaccion',
   MinutosActividad: 'actividad',
   HorasSemana: 'habito', DiasActividadFisica: 'habito', NroRegistrosSemana: 'habito',
@@ -21,7 +23,7 @@ export const MEASURES = {
   NroRecomendaciones: 'recomendacion', NroRecomendacionesAplicadas: 'recomendacion',
 } as const satisfies Record<string, Fact>;
 export type Measure = keyof typeof MEASURES;
-export const COUNT_MEASURES = ['NroEncuestas', 'NroInteracciones', 'NroRegistrosSemana', 'NroSeguimientos', 'NroRecomendaciones'] as const;
+export const COUNT_MEASURES = ['NroEncuestas', 'NroConVariacion', 'NroEvaluaciones', 'NroInteracciones', 'NroRegistrosSemana', 'NroSeguimientos', 'NroRecomendaciones'] as const;
 
 export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -49,8 +51,11 @@ export const DIMENSIONS = {
   TipoActividad: own('Actividad', 'a.TipoActividad', ['actividad']),
   Intensidad: own('Actividad', 'a.Intensidad', ['actividad']),
   Actividad: own('Actividad', 'a.Actividad', ['actividad']),
-  CategoriaBienestar: own('Nivel de Bienestar', 'nb.CategoriaBienestar', ['bienestar']),
-  DominiosSuficientes: own('Nivel de Bienestar', 'nb.DominiosSuficientes', ['bienestar']),
+  Dominio: own('Dominio', 'dd.Dominio', ['dominio']),
+  CategoriaBienestar: own('Trayectoria', 'nb.CategoriaBienestar', ['bienestar']),
+  DominiosSuficientes: own('Trayectoria', 'nb.DominiosSuficientes', ['bienestar']),
+  CategoriaCambio: own('Trayectoria', 'nb.CategoriaCambio', ['bienestar'], "CASE nb.CategoriaCambio WHEN 'Primera medición' THEN 0 WHEN 'Mejora' THEN 1 WHEN 'Estable' THEN 2 ELSE 3 END"),
+  UsoRecomendaciones: own('Trayectoria', 'nb.UsoRecomendaciones', ['bienestar']),
   EstadoSeguimiento: own('Seguimiento', 'ds.Estado', ['seguimiento']),
   MotivoAlerta: own('Seguimiento', 'ds.MotivoAlerta', ['seguimiento']),
   Categoria: own('Recomendación', 'dr.Categoria', ['recomendacion']),
@@ -69,7 +74,7 @@ export const HIERARCHIES: { name: string; levels: DimName[] }[] = [
   { name: 'Programa Académico', levels: ['Facultad', 'Escuela'] },
   { name: 'Calendario', levels: ['PeriodoAcademico', 'Mes', 'Semana', 'Fecha'] },
   { name: 'Medición', levels: ['OlaMedicion', 'Fecha'] },
-  { name: 'Nivel de Bienestar', levels: ['CategoriaBienestar', 'DominiosSuficientes'] },
+  { name: 'Nivel de bienestar', levels: ['CategoriaBienestar', 'DominiosSuficientes'] },
   { name: 'Vínculo', levels: ['TipoVinculo', 'TipoInteraccion'] },
   { name: 'Modalidad', levels: ['Modalidad', 'TipoInteraccion'] },
   { name: 'Tipo de actividad', levels: ['TipoActividad', 'Actividad'] },

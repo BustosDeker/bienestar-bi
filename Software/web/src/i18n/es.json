@@ -68,24 +68,20 @@
       "KPI-02": "Balance afectivo",
       "KPI-03": "Florecimiento",
       "KPI-04": "Índice de bienestar suficiente",
-      "KPI-05": "Horas semanales de interacción significativa",
-      "KPI-06": "Calidad relacional",
+      "KPI-05": "Índice de cambio neto",
+      "KPI-06": "Horas semanales de interacción significativa",
       "KPI-07": "Días semanales de actividad física",
-      "KPI-08": "Índice de seguimiento",
-      "KPI-09": "Índice de cierre de seguimientos",
-      "KPI-10": "Índice de aplicación de recomendaciones"
+      "KPI-08": "Índice de alerta"
     },
     "unit": {
       "KPI-01": "de 5 a 35",
       "KPI-02": "de −24 a +24",
       "KPI-03": "de 8 a 56",
       "KPI-04": "índice 0 a 1",
-      "KPI-05": "horas por semana",
-      "KPI-06": "de 1 a 5",
+      "KPI-05": "índice −1 a +1",
+      "KPI-06": "horas por semana",
       "KPI-07": "días por semana",
-      "KPI-08": "índice 0 a 1",
-      "KPI-09": "índice 0 a 1",
-      "KPI-10": "índice 0 a 1"
+      "KPI-08": "índice 0 a 1"
     },
     "goal": "bueno",
     "noPrev": "Sin medición anterior",
@@ -93,7 +89,7 @@
     "better": "mejora",
     "worse": "empeora",
     "sparkLabel": "Tendencia de {{id}}",
-    "note10": "El KPI-10 mide la aplicación que declara el estudiante, no el efecto en su bienestar."
+    "note10": "El índice de aplicación mide el uso que declara el estudiante, no el efecto en su bienestar."
   },
   "dim": {
     "Facultad": "Facultad",
@@ -115,6 +111,9 @@
     "Actividad": "Actividad",
     "CategoriaBienestar": "Categoría de bienestar",
     "DominiosSuficientes": "Dominios suficientes",
+    "Dominio": "Dominio (satisfacción, afecto, florecimiento)",
+    "CategoriaCambio": "Cambio respecto de la medición anterior",
+    "UsoRecomendaciones": "Uso de recomendaciones",
     "EstadoSeguimiento": "Estado del seguimiento",
     "MotivoAlerta": "Motivo de alerta",
     "Categoria": "Categoría de recomendación",
@@ -199,7 +198,7 @@
     "OE1": "Bienestar subjetivo y su evolución",
     "OE2": "Interacción social significativa",
     "OE3": "Actividad física y autocuidado",
-    "OE4": "Detección, seguimiento y recomendaciones"
+    "OE4": "Detección de estudiantes con bajo bienestar"
   },
   "overview": {
     "title": "Resumen ejecutivo",
@@ -236,6 +235,7 @@
   },
   "fact": {
     "bienestar": "Bienestar subjetivo",
+    "dominio": "Suficiencia por dominio",
     "interaccion": "Interacción social",
     "actividad": "Actividad física",
     "habito": "Hábitos semanales",
@@ -316,7 +316,9 @@
     "title": "Recomendaciones emitidas",
     "subtitle": "Resultados agregados por categoría, origen y estado.",
     "total": "Total emitidas",
-    "note": "El KPI-10 mide el uso que declara el estudiante, no el efecto en su bienestar. Los datos provienen del mart: ejecuta el ETL para ver los últimos cambios.",
+    "note": "El índice de aplicación mide el uso que declara el estudiante, no el efecto en su bienestar. Para ver si quienes aplican mejoran más, mira el Reporte 8, bloque B (asociación descriptiva, no causal). Los datos provienen del mart: ejecuta el ETL para ver los últimos cambios.",
+    "index": "Índice de aplicación (declarado)",
+    "toReport": "Ver el análisis en el Reporte 8",
     "byCategory": "Por categoría",
     "bySource": "Por origen",
     "byState": "Por estado"
@@ -376,7 +378,9 @@
     "rules": "Reglas",
     "type": {
       "SUFICIENCIA": "Suficiencia",
-      "ALERTA": "Alerta"
+      "ALERTA": "Alerta",
+      "CAMBIO": "Cambio entre mediciones",
+      "RECOMENDACION": "Recomendaciones por regla"
     },
     "saveRules": "Guardar reglas",
     "thresholds": "Umbrales del semáforo",
@@ -384,7 +388,29 @@
     "lower": "Menor es mejor",
     "higher": "Mayor es mejor",
     "saveThresholds": "Guardar umbrales",
-    "saved": "Configuración guardada"
+    "saved": "Configuración guardada",
+    "ai": {
+      "title": "Asistente de IA",
+      "intro": "Elige quién redacta las recomendaciones. Las reglas del sistema deciden qué indicadores están en riesgo; la IA solo redacta y, si falla o no responde, se usan las reglas.",
+      "provider": "Proveedor",
+      "free": "Con capa gratuita o local",
+      "paid": "De pago",
+      "model": "Modelo",
+      "baseUrl": "URL base de la API",
+      "region": "Región de AWS",
+      "baseOptional": "Opcional: déjala vacía para usar la oficial.",
+      "key": "Clave de API",
+      "keyStored": "Hay una clave guardada (termina en {{end}}). Escribe otra solo para reemplazarla.",
+      "keyNeeded": "Obligatoria. Se guarda cifrada y nunca se vuelve a mostrar.",
+      "keyOptional": "Opcional para este proveedor.",
+      "deleteKey": "Borrar la clave guardada",
+      "privacy": "Al proveedor solo se envía el estado de los indicadores, sin identidad del estudiante.",
+      "save": "Guardar asistente",
+      "test": "Probar conexión",
+      "testing": "Probando…",
+      "testOk": "Conexión correcta ({{ms}} ms). Ejemplo de respuesta:",
+      "testFail": "No se pudo conectar: {{error}}"
+    }
   },
   "lab": {
     "title": "Laboratorio SQL",
@@ -405,7 +431,7 @@
     "frameworkNote": "Las fuentes del marco son referencias conceptuales y metodológicas, no antecedentes empíricos.",
     "trace": "Trazabilidad antecedentes → objetivos → KPI",
     "kpiTrace": "Trazabilidad objetivo → KPI → medida → tabla",
-    "measures": "Definición de las 20 medidas",
+    "measures": "Definición de las 24 medidas",
     "limits": "Límites y riesgos",
     "references": "Referencias",
     "source": "Fuente",
@@ -564,7 +590,7 @@
     "subtitle": "Sugerencias prácticas a partir de tus indicadores. No son un diagnóstico.",
     "generate": "Pedir nuevas recomendaciones",
     "generated": "Recomendaciones nuevas: {{count}}",
-    "providerAi": "Redactadas con inteligencia artificial (Amazon Bedrock).",
+    "providerAi": "Redactadas con inteligencia artificial ({{name}}).",
     "providerRules": "Redactadas con reglas del sistema, sin enviar datos fuera.",
     "privacy": "Solo se usa el estado de tus indicadores, sin tu identidad.",
     "fallback": "La IA no respondió; se usaron las reglas.",

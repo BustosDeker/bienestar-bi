@@ -8,9 +8,9 @@ import { ANTECEDENTS, FRAMEWORK, LIMITS, MEASURE_DEFS, REFERENCES, TRACE } from 
 const KPI_TRACE: Record<string, [string, string, string]> = {
   'KPI-01': ['OE1', 'PuntajeSWLS ÷ NroEncuestas', 'Hecho_Bienestar'], 'KPI-02': ['OE1', 'BalanceAfectivo ÷ NroEncuestas', 'Hecho_Bienestar'],
   'KPI-03': ['OE1', 'PuntajeFlorecimiento ÷ NroEncuestas', 'Hecho_Bienestar'], 'KPI-04': ['OE1', 'BienestarSuficiente ÷ NroEncuestas', 'Hecho_Bienestar'],
-  'KPI-05': ['OE2', 'HorasSemana ÷ NroRegistrosSemana', 'Hecho_HabitoSemanal'], 'KPI-06': ['OE2', 'ValoracionInteraccion ÷ NroInteracciones', 'Hecho_Interaccion'],
-  'KPI-07': ['OE3', 'DiasActividadFisica ÷ NroRegistrosSemana', 'Hecho_HabitoSemanal'], 'KPI-08': ['OE4', 'AlertaBienestar ÷ NroEncuestas', 'Hecho_Bienestar'],
-  'KPI-09': ['OE4', 'NroSeguimientosCerrados ÷ NroSeguimientos', 'Hecho_Seguimiento'], 'KPI-10': ['OE4', 'NroRecomendacionesAplicadas ÷ NroRecomendaciones', 'Hecho_Recomendacion'],
+  'KPI-05': ['OE1', 'CambioSWLS ÷ NroConVariacion', 'Hecho_Bienestar'],
+  'KPI-06': ['OE2', 'HorasSemana ÷ NroRegistrosSemana', 'Hecho_HabitoSemanal'], 'KPI-07': ['OE3', 'DiasActividadFisica ÷ NroRegistrosSemana', 'Hecho_HabitoSemanal'],
+  'KPI-08': ['OE4', 'AlertaBienestar ÷ NroEncuestas', 'Hecho_Bienestar'],
 };
 
 function Table({ title, head, rows }: { title: string; head: string[]; rows: string[][] }) {

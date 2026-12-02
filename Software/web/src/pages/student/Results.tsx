@@ -81,8 +81,8 @@ export default function Results() {
       <section aria-labelledby="habits">
         <h2 id="habits" className="mb-2 text-section">{t('student.habits', { n: r.resumen.semanasConsideradas })}</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label={t('student.hours')} value={fmt(r.resumen.HorasSignificativas)} hint={t('student.hoursHint')}><div className="mt-1"><EstadoBadge estado={ind('KPI-05')?.estado} /></div></Stat>
-          <Stat label={t('student.rating')} value={fmt(ind('KPI-06')?.valor)} hint="1–5"><div className="mt-1"><EstadoBadge estado={ind('KPI-06')?.estado} /></div></Stat>
+          <Stat label={t('student.hours')} value={fmt(r.resumen.HorasSignificativas)} hint={t('student.hoursHint')}><div className="mt-1"><EstadoBadge estado={ind('KPI-06')?.estado} /></div></Stat>
+          <Stat label={t('student.rating')} value={fmt(ind('VALORACION')?.valor)} hint="1–5" />
           <Stat label={t('student.minutes')} value={fmt(r.resumen.MinutosActividad, 0)} hint={t('student.minutesHint')} />
           <Stat label={t('student.days')} value={fmt(ind('KPI-07')?.valor)} hint={t('student.daysHint')}><div className="mt-1"><EstadoBadge estado={ind('KPI-07')?.estado} /></div></Stat>
         </div>

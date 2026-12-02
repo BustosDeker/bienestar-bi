@@ -53,8 +53,7 @@ Casos preparados: **1001** a **1012** tienen la medición 3 y la semana del 30-n
 | `AUTH_SECRET` | Firma de la sesión (obligatoria en producción, 16+ caracteres) | valor de desarrollo |
 | `AUTH_DEMO` | Ingreso sin contraseña. En producción es `false` por defecto | `true` |
 | `APP_TODAY` | Fecha "de hoy" para la demostración | `2026-12-07` |
-| `AI_PROVIDER` | `rules` (sin costo ni internet) o `bedrock` | `rules` |
-| `AWS_REGION`, `BEDROCK_MODEL_ID` | Solo con `bedrock` | — |
+| IA | **Se configura en la aplicación** (Configuración > Asistente de IA, rol Bienestar): proveedor, modelo y clave, con botón *Probar conexión*. Por defecto, solo reglas. | `rules` |
 
 ## Pruebas
 
@@ -70,4 +69,4 @@ bash scripts/lighthouse.sh                         # requiere API y preview en m
 
 ## Documentación
 
-[Manual de usuario](docs/manual_usuario.md) · [Manual técnico](docs/manual_tecnico.md) · [API](docs/api.md) · [Decisiones y correcciones](docs/decisiones.md) · [Privacidad y límites](docs/privacidad.md) · [Despliegue en AWS](docs/despliegue.md) (no ejecutado).
+[Manual de usuario](docs/manual_usuario.md) · [Manual técnico](docs/manual_tecnico.md) · [API](docs/api.md) · [Decisiones y correcciones](docs/decisiones.md) · [Cambios para el informe](docs/cambios_informe.md) · [Privacidad y límites](docs/privacidad.md) · [Despliegue en AWS](docs/despliegue.md) (no ejecutado).

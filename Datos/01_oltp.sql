@@ -1,5 +1,5 @@
 /* 01 - Base transaccional BienestarOLTP (25 tablas, trigger, índices y catálogos)
-   Origen: Datos_Scripts_Base.sql (sección del informe). Ejecutar en orden 01 -> 07 con sqlcmd -I -f 65001. */
+   Origen: Datos_Scripts_Base.sql (sección del informe). Ejecutar en orden 01 -> 06 con sqlcmd -I -f 65001. */
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;   -- necesario para el índice filtrado de DimTiempo
 GO
@@ -153,7 +153,7 @@ CREATE TABLE REGISTRO_SEMANAL (
 CREATE TABLE REGLA_BIENESTAR (
   id_regla    INT IDENTITY(1,1) PRIMARY KEY,
   codigo      VARCHAR(20)  NOT NULL UNIQUE,
-  tipo        VARCHAR(12)  NOT NULL CHECK (tipo IN ('SUFICIENCIA','ALERTA')),
+  tipo        VARCHAR(14)  NOT NULL CHECK (tipo IN ('SUFICIENCIA','ALERTA','CAMBIO','RECOMENDACION')),
   descripcion VARCHAR(200) NOT NULL,
   valor       DECIMAL(6,2) NOT NULL
 );
@@ -250,5 +250,9 @@ INSERT INTO REGLA_BIENESTAR(codigo,tipo,descripcion,valor) VALUES
  ('MIN_DOMINIOS',  'SUFICIENCIA','Bienestar suficiente si se alcanzan al menos estos dominios de 3',2),
  ('ALR_SWLS_BAJO', 'ALERTA','Alerta si PuntajeSWLS es menor que este valor',20),
  ('ALR_DOMINIOS',  'ALERTA','Alerta si los dominios suficientes son menores o iguales a este valor',1),
- ('ALR_CAIDA',     'ALERTA','Alerta si el PuntajeSWLS cae este número de puntos o más respecto de la ola anterior',4);
+ ('ALR_CAIDA',     'ALERTA','Alerta si el PuntajeSWLS cae este número de puntos o más respecto de la ola anterior',4),
+ ('CAMBIO_RELEVANTE','CAMBIO','Mejora o deterioro si el PuntajeSWLS cambia este número de puntos o más respecto de la ola anterior',4),
+ ('REC_HORAS',     'RECOMENDACION','Se sugiere interacción si las horas semanales significativas son menores que este valor',5),
+ ('REC_VALORACION','RECOMENDACION','Se sugiere interacción si la valoración promedio de las interacciones es menor que este valor',3),
+ ('REC_DIAS',      'RECOMENDACION','Se sugiere actividad si los días semanales de actividad física son menores que este valor',1);
 GO

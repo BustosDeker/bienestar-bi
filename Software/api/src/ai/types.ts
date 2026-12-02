@@ -22,7 +22,11 @@ export interface AiInput {
 
 export interface Recomendacion { categoria: Categoria; indicador: string; texto: string }
 
+/** Protocolo de comunicación: openai cubre OpenAI, Groq, OpenRouter, Mistral, DeepSeek, Ollama y cualquier API compatible. */
+export type AiTipo = 'rules' | 'gemini' | 'anthropic' | 'openai' | 'bedrock';
+export interface AiCfg { tipo: AiTipo; modelo: string; baseUrl: string; apiKey: string }
+
 export interface RecommendationProvider {
-  name: 'rules' | 'bedrock';
-  recommend(input: AiInput): Promise<Recomendacion[]>;
+  name: AiTipo;
+  recommend(input: AiInput, cfg: AiCfg): Promise<Recomendacion[]>;
 }

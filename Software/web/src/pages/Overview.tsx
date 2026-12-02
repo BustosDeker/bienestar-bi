@@ -57,7 +57,7 @@ function findings(kpis: Kpi[], t: (k: string, o?: Record<string, unknown>) => st
   const out: { id: string; icon: typeof Info; tone: string; text: string }[] = [];
   for (const k of kpis.filter((x) => x.estado === 'malo')) out.push({ id: `m${k.id}`, icon: AlertTriangle, tone: 'text-bad-t', text: t('findings.red', { id: k.id, name: t(`kpi.name.${k.id}`), value: fmt(k.valor), goal: goal(k.umbral) }) });
   // escuela con el valor menos favorable en la última medición disponible
-  for (const id of ['KPI-01', 'KPI-08', 'KPI-05']) {
+  for (const id of ['KPI-01', 'KPI-08', 'KPI-06']) {
     const k = kpis.find((x) => x.id === id);
     const waves = k?.escuelas.map((e) => e.grupo).sort() ?? [];
     const w = k?.medicion ? String(k.medicion) : waves.at(-1);

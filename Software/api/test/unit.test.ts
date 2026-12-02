@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { bedrockProvider, parseReply, payload } from '../src/ai/bedrock.js';
-import { recommend } from '../src/ai/index.js';
+import { callProvider, recommend } from '../src/ai/index.js';
 import { rulesProvider, triggered } from '../src/ai/rules.js';
-import type { AiInput } from '../src/ai/types.js';
+import { PRESETS, decrypt, encrypt, settingsSchema } from '../src/ai/settings.js';
+import type { AiCfg, AiInput } from '../src/ai/types.js';
 import { allowed } from '../src/app.js';
 import { signToken, verifyToken } from '../src/lib/auth.js';
 import { canMove } from '../src/lib/bienestar.js';
@@ -36,11 +37,10 @@ describe('semáforo', () => {
 describe('KPI como cociente de dos medidas', () => {
   const esperado: [string, string, string][] = [
     ['KPI-01', 'PuntajeSWLS', 'NroEncuestas'], ['KPI-02', 'BalanceAfectivo', 'NroEncuestas'], ['KPI-03', 'PuntajeFlorecimiento', 'NroEncuestas'],
-    ['KPI-04', 'BienestarSuficiente', 'NroEncuestas'], ['KPI-05', 'HorasSemana', 'NroRegistrosSemana'], ['KPI-06', 'ValoracionInteraccion', 'NroInteracciones'],
+    ['KPI-04', 'BienestarSuficiente', 'NroEncuestas'], ['KPI-05', 'CambioSWLS', 'NroConVariacion'], ['KPI-06', 'HorasSemana', 'NroRegistrosSemana'],
     ['KPI-07', 'DiasActividadFisica', 'NroRegistrosSemana'], ['KPI-08', 'AlertaBienestar', 'NroEncuestas'],
-    ['KPI-09', 'NroSeguimientosCerrados', 'NroSeguimientos'], ['KPI-10', 'NroRecomendacionesAplicadas', 'NroRecomendaciones'],
   ];
-  it('hay exactamente 10 KPI con las fórmulas del informe', () => expect(KPIS.map((k) => [k.id, k.num, k.den])).toEqual(esperado));
+  it('hay exactamente 8 KPI con sus fórmulas', () => expect(KPIS.map((k) => [k.id, k.num, k.den])).toEqual(esperado));
   it.each(KPIS)('$id: dos medidas del mismo hecho, con denominador de conteo', (d) => {
     expect(MEASURES[d.num]).toBe(d.fact);
     expect(MEASURES[d.den]).toBe(d.fact);
@@ -50,7 +50,7 @@ describe('KPI como cociente de dos medidas', () => {
     expect(sql).toContain("N'2026-II'");
     expect(sql).not.toContain('@periodo');
   });
-  it('son 20 medidas', () => expect(Object.keys(MEASURES)).toHaveLength(20));
+  it('son 24 medidas', () => expect(Object.keys(MEASURES)).toHaveLength(24));
 });
 
 describe('matriz medidas × dimensiones (Tabla 19)', () => {
@@ -60,6 +60,9 @@ describe('matriz medidas × dimensiones (Tabla 19)', () => {
     expect(validFor('TipoVinculo', 'habito')).toBe(false);
     expect(validFor('DominiosSuficientes', 'bienestar')).toBe(true);
     expect(validFor('Actividad', 'bienestar')).toBe(false);
+    expect(validFor('Dominio', 'dominio')).toBe(true);
+    expect(validFor('Dominio', 'bienestar')).toBe(false);
+    expect(validFor('CategoriaCambio', 'bienestar')).toBe(true);
   });
 });
 
@@ -91,12 +94,13 @@ describe('laboratorio SQL', () => {
   ])('rechaza: %s', (s) => expect(() => validateSelect(s)).toThrow());
 });
 
+const NONE: AiCfg = { tipo: 'rules', modelo: '', baseUrl: '', apiKey: '' };
 const input: AiInput = {
   lang: 'es', alerta: true, seguimientoAbierto: true, dominiosSuficientes: 1, umbrales: { horas: 5, valoracion: 3, dias: 1, balance: 0 },
   indicadores: [
     { codigo: 'KPI-02', nombre: 'Balance', valor: -2, estado: 'malo', variacion: -1 },
-    { codigo: 'KPI-05', nombre: 'Horas', valor: 3, estado: 'malo', variacion: null },
-    { codigo: 'KPI-06', nombre: 'Calidad', valor: 4, estado: 'bueno', variacion: null },
+    { codigo: 'KPI-06', nombre: 'Horas', valor: 3, estado: 'malo', variacion: null },
+    { codigo: 'VALORACION', nombre: 'Valoración', valor: 4, estado: null, variacion: null },
     { codigo: 'KPI-07', nombre: 'Días', valor: 0.5, estado: 'malo', variacion: null },
   ],
 };
@@ -108,7 +112,7 @@ describe('recomendaciones', () => {
   it('sin condiciones no genera automáticas, pero el proveedor entrega al menos 3', async () => {
     const ok: AiInput = { ...input, alerta: false, seguimientoAbierto: false, indicadores: input.indicadores.map((i) => ({ ...i, valor: 10 })) };
     expect(triggered(ok)).toEqual([]);
-    expect(await rulesProvider.recommend(ok)).toHaveLength(3);
+    expect(await rulesProvider.recommend(ok, NONE)).toHaveLength(3);
   });
   it('la carga para la IA solo contiene el estado de los indicadores', () => {
     const p = payload({ ...input, ...({ cod_estudiante: 1001, correo: 'a@b.c' } as object) });
@@ -119,9 +123,48 @@ describe('recomendaciones', () => {
     expect(parseReply('texto [{"categoria":"APOYO","indicador":"KPI-08","texto":"Acude a bienestar."}]')).toHaveLength(1);
     expect(() => parseReply('[{"categoria":"OTRA","indicador":"x","texto":"abcdef"}]')).toThrow();
   });
-  it('si Bedrock falla se usan las reglas y el origen queda como REGLA', async () => {
-    await expect(bedrockProvider.recommend(input)).rejects.toThrow();
-    expect(await recommend(input, 'bedrock')).toMatchObject({ provider: 'rules', origen: 'REGLA', fallback: true });
+  it('si el proveedor falla se usan las reglas y el origen queda como REGLA', async () => {
+    const bedrock: AiCfg = { tipo: 'bedrock', modelo: '', baseUrl: 'us-east-1', apiKey: '' };
+    await expect(bedrockProvider.recommend(input, bedrock)).rejects.toThrow();
+    expect(await recommend(input, { proveedor: 'bedrock', cfg: bedrock })).toMatchObject({ provider: 'rules', origen: 'REGLA', fallback: true });
+    for (const proveedor of ['gemini', 'anthropic', 'groq']) {
+      const tipo = proveedor === 'groq' ? 'openai' : proveedor as AiCfg['tipo'];
+      expect(await recommend(input, { proveedor, cfg: { tipo, modelo: 'm', baseUrl: 'https://x.test/v1', apiKey: '' } })).toMatchObject({ provider: 'rules', fallback: true });
+    }
+  });
+  it('Gemini, Anthropic y compatibles con OpenAI: usan su protocolo y quedan como IA (fetch simulado)', async () => {
+    const txt = JSON.stringify([{ categoria: 'ACTIVIDAD', indicador: 'KPI-07', texto: 'Camina 20 minutos al día.' }]);
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: string, init: RequestInit) => {
+      seen.push({ url: String(u), headers: init.headers as Record<string, string> });
+      const url = String(u);
+      return new Response(JSON.stringify(url.includes('anthropic') ? { content: [{ text: txt }] }
+        : url.includes('googleapis') ? { candidates: [{ content: { parts: [{ text: txt }] } }] } : { choices: [{ message: { content: txt } }] }));
+    }) as typeof fetch;
+    try {
+      const g = await recommend(input, { proveedor: 'gemini', cfg: { tipo: 'gemini', modelo: 'gemini-2.5-flash', baseUrl: '', apiKey: 'k1' } });
+      const a = await recommend(input, { proveedor: 'anthropic', cfg: { tipo: 'anthropic', modelo: 'claude-haiku-5-5', baseUrl: '', apiKey: 'k2' } });
+      const o = await recommend(input, { proveedor: 'groq', cfg: { tipo: 'openai', modelo: 'llama', baseUrl: 'https://api.groq.com/openai/v1/', apiKey: 'k3' } });
+      for (const r of [g, a, o]) expect(r).toMatchObject({ origen: 'IA', fallback: false });
+      expect(g.recomendaciones[0]).toMatchObject({ categoria: 'APOYO' });   // hay alerta: se añade la recomendación de apoyo
+      expect(seen.map((x) => x.url)).toEqual([
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+        'https://api.anthropic.com/v1/messages', 'https://api.groq.com/openai/v1/chat/completions']);
+      expect(seen[0]!.headers['x-goog-api-key']).toBe('k1');
+      expect(seen[1]!.headers['x-api-key']).toBe('k2');
+      expect(seen[2]!.headers.authorization).toBe('Bearer k3');
+      await expect(callProvider(input, { tipo: 'openai', modelo: 'llama3.1', baseUrl: 'http://localhost:11434/v1', apiKey: '' })).resolves.toHaveLength(2);   // Ollama: sin clave
+    } finally { globalThis.fetch = real; }
+  });
+  it('la clave se guarda cifrada y el esquema valida el proveedor', () => {
+    const blob = encrypt('sk-secreta-1234');
+    expect(blob).not.toContain('secreta');
+    expect(decrypt(blob)).toBe('sk-secreta-1234');
+    expect(decrypt(blob.slice(0, -3) + 'AAA')).toBe('');
+    expect(settingsSchema.safeParse({ proveedor: 'inexistente' }).success).toBe(false);
+    expect(settingsSchema.safeParse({ proveedor: 'groq' }).success).toBe(true);
+    expect(PRESETS.filter((p) => p.gratis).length).toBeGreaterThanOrEqual(4);
   });
 });
 

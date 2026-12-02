@@ -68,24 +68,20 @@
       "KPI-02": "Affect balance",
       "KPI-03": "Flourishing",
       "KPI-04": "Sufficient wellbeing index",
-      "KPI-05": "Weekly meaningful interaction hours",
-      "KPI-06": "Relationship quality",
+      "KPI-05": "Net change index",
+      "KPI-06": "Weekly meaningful interaction hours",
       "KPI-07": "Weekly physical activity days",
-      "KPI-08": "Follow-up index",
-      "KPI-09": "Follow-up closing index",
-      "KPI-10": "Recommendation uptake index"
+      "KPI-08": "Alert index"
     },
     "unit": {
       "KPI-01": "from 5 to 35",
       "KPI-02": "from −24 to +24",
       "KPI-03": "from 8 to 56",
       "KPI-04": "index 0 to 1",
-      "KPI-05": "hours per week",
-      "KPI-06": "from 1 to 5",
+      "KPI-05": "index −1 to +1",
+      "KPI-06": "hours per week",
       "KPI-07": "days per week",
-      "KPI-08": "index 0 to 1",
-      "KPI-09": "index 0 to 1",
-      "KPI-10": "index 0 to 1"
+      "KPI-08": "index 0 to 1"
     },
     "goal": "good",
     "noPrev": "No previous wave",
@@ -93,7 +89,7 @@
     "better": "better",
     "worse": "worse",
     "sparkLabel": "{{id}} trend",
-    "note10": "KPI-10 measures self-reported uptake, not the effect on wellbeing."
+    "note10": "The uptake index measures self-reported use, not the effect on wellbeing."
   },
   "dim": {
     "Facultad": "Faculty",
@@ -115,6 +111,9 @@
     "Actividad": "Activity",
     "CategoriaBienestar": "Wellbeing category",
     "DominiosSuficientes": "Sufficient domains",
+    "Dominio": "Domain (satisfaction, affect, flourishing)",
+    "CategoriaCambio": "Change vs previous wave",
+    "UsoRecomendaciones": "Use of recommendations",
     "EstadoSeguimiento": "Follow-up status",
     "MotivoAlerta": "Alert reason",
     "Categoria": "Recommendation category",
@@ -199,7 +198,7 @@
     "OE1": "Subjective wellbeing and its trend",
     "OE2": "Meaningful social interaction",
     "OE3": "Physical activity and self-care",
-    "OE4": "Detection, follow-up and recommendations"
+    "OE4": "Detecting students with low wellbeing"
   },
   "overview": {
     "title": "Executive summary",
@@ -236,6 +235,7 @@
   },
   "fact": {
     "bienestar": "Subjective wellbeing",
+    "dominio": "Sufficiency by domain",
     "interaccion": "Social interaction",
     "actividad": "Physical activity",
     "habito": "Weekly habits",
@@ -316,7 +316,9 @@
     "title": "Recommendations issued",
     "subtitle": "Aggregates by category, source and status.",
     "total": "Total issued",
-    "note": "KPI-10 measures self-reported use, not the effect on wellbeing. Data comes from the mart: run the ETL to see the latest changes.",
+    "note": "The uptake index measures self-reported use, not the effect on wellbeing. To see whether those who apply improve more, see Report 8 block B (a descriptive, non-causal association). Data comes from the mart: run the ETL to see the latest changes.",
+    "index": "Uptake index (self-reported)",
+    "toReport": "See the analysis in Report 8",
     "byCategory": "By category",
     "bySource": "By source",
     "byState": "By status"
@@ -376,7 +378,9 @@
     "rules": "Rules",
     "type": {
       "SUFICIENCIA": "Sufficiency",
-      "ALERTA": "Alert"
+      "ALERTA": "Alert",
+      "CAMBIO": "Change between waves",
+      "RECOMENDACION": "Rule-based recommendations"
     },
     "saveRules": "Save rules",
     "thresholds": "Traffic-light thresholds",
@@ -384,7 +388,29 @@
     "lower": "Lower is better",
     "higher": "Higher is better",
     "saveThresholds": "Save thresholds",
-    "saved": "Settings saved"
+    "saved": "Settings saved",
+    "ai": {
+      "title": "AI assistant",
+      "intro": "Choose who writes the recommendations. System rules decide which indicators are at risk; AI only writes the text and, if it fails or does not answer, the rules are used.",
+      "provider": "Provider",
+      "free": "Free tier or local",
+      "paid": "Paid",
+      "model": "Model",
+      "baseUrl": "API base URL",
+      "region": "AWS region",
+      "baseOptional": "Optional: leave empty to use the official one.",
+      "key": "API key",
+      "keyStored": "A key is stored (ends in {{end}}). Type another only to replace it.",
+      "keyNeeded": "Required. Stored encrypted and never shown again.",
+      "keyOptional": "Optional for this provider.",
+      "deleteKey": "Delete the stored key",
+      "privacy": "Only indicator status is sent to the provider, never student identity.",
+      "save": "Save assistant",
+      "test": "Test connection",
+      "testing": "Testing…",
+      "testOk": "Connection OK ({{ms}} ms). Sample reply:",
+      "testFail": "Could not connect: {{error}}"
+    }
   },
   "lab": {
     "title": "SQL lab",
@@ -405,7 +431,7 @@
     "frameworkNote": "Framework sources are conceptual and methodological references, not empirical prior studies.",
     "trace": "Traceability studies → objectives → KPI",
     "kpiTrace": "Traceability objective → KPI → measure → table",
-    "measures": "Definition of the 20 measures",
+    "measures": "Definition of the 24 measures",
     "limits": "Limits and risks",
     "references": "References",
     "source": "Source",
@@ -564,7 +590,7 @@
     "subtitle": "Practical suggestions from your indicators. Not a diagnosis.",
     "generate": "Get new recommendations",
     "generated": "New recommendations: {{count}}",
-    "providerAi": "Written with artificial intelligence (Amazon Bedrock).",
+    "providerAi": "Written with artificial intelligence ({{name}}).",
     "providerRules": "Written by system rules; no data leaves the system.",
     "privacy": "Only your indicator status is used, without your identity.",
     "fallback": "AI did not respond; rules were used.",

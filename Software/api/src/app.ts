@@ -1,3 +1,5 @@
+import { callProvider } from './ai/index.js';
+import { SAMPLE, activeCfg, publicSettings, resolve as resolveSettings, saveSettings, settingsSchema } from './ai/settings.js';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { compress } from 'hono/compress';
@@ -36,6 +38,7 @@ const PERMISSIONS: [string, Rol[]][] = [
   ['GET /api/kpis', S], ['GET /api/kpis/:id/sql', S], ['GET /api/reports/:n', S], ['POST /api/explore', S], ['GET /api/explore/values', S], ['GET /api/drivers', S],
   ['GET /api/seguimientos', B], ['PATCH /api/seguimientos/:id', B], ['POST /api/seguimientos/generar', B],
   ['GET /api/config/reglas', S], ['PUT /api/config/reglas', B], ['GET /api/config/kpi', S], ['PUT /api/config/kpi', B],
+  ['GET /api/config/ia', S], ['PUT /api/config/ia', B], ['POST /api/config/ia/probar', B],
   ['POST /api/etl/run', S], ['GET /api/etl/runs', S], ['GET /api/dq', S], ['POST /api/sql', S], ['GET /api/sql/examples', S],
 ];
 const RULES = PERMISSIONS.map(([k, roles]) => ({ re: new RegExp(`^${k.replace(/:\w+/g, '[^/]+')}$`), roles }));
@@ -126,7 +129,7 @@ export function createApp() {
     ]);
     const facts = [...new Set(Object.values(MEASURES))] as Fact[];
     return c.json({
-      hoy: hoy(), k: config.k, ia: config.ai.provider, periodos: periodos.map((p) => p.codigo), olas, programas, vinculos, modalidades, actividades,
+      hoy: hoy(), k: config.k, ia: (await activeCfg()).cfg.tipo === 'rules' ? 'rules' : (await activeCfg()).proveedor, periodos: periodos.map((p) => p.codigo), olas, programas, vinculos, modalidades, actividades,
       kpis: Object.values(cfg),
       medidas: Object.entries(MEASURES).map(([id, fact]) => ({ id, fact })),
       conteos: COUNT_MEASURES,
@@ -182,6 +185,19 @@ export function createApp() {
   app.put('/api/config/reglas', async (c) => c.json(await bien.putRules(await body(c, bien.rulesSchema))));
   app.get('/api/config/kpi', async (c) => c.json(Object.values(await configKpi())));
   app.put('/api/config/kpi', async (c) => c.json(await bien.putKpiConfig(await body(c, bien.kpiConfigSchema))));
+  app.get('/api/config/ia', async (c) => c.json(await publicSettings()));
+  app.put('/api/config/ia', async (c) => c.json(await saveSettings(await body(c, settingsSchema))));
+  app.post('/api/config/ia/probar', async (c) => {
+    if (!limit(`iatest|${c.get('session').sub}`, 6)) return c.json({ error: 'Demasiadas pruebas. Espera un minuto.' }, 429);
+    const { cfg } = await resolveSettings(await body(c, settingsSchema));
+    const t0 = Date.now();
+    try {
+      const recomendaciones = await callProvider(SAMPLE, cfg);
+      return c.json({ ok: true, ms: Date.now() - t0, recomendaciones });
+    } catch (e: any) {
+      return c.json({ ok: false, ms: Date.now() - t0, error: String(e?.message ?? e).replace(cfg.apiKey || '\u0000', '***').slice(0, 200) });
+    }
+  });
   app.post('/api/etl/run', async (c) => c.json(await bien.runEtl()));
   app.get('/api/etl/runs', async (c) => c.json(await bien.etlRuns(Number(c.req.query('limit') ?? 40))));
   app.get('/api/dq', async (c) => c.json(await bien.dataQuality()));

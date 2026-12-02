@@ -1,9 +1,9 @@
-/** Proveedor Amazon Bedrock (activable con AI_PROVIDER=bedrock). Solo envía el estado de los indicadores. */
+/** Proveedor Amazon Bedrock (se elige en Configuración > Asistente de IA). Solo envía el estado de los indicadores. */
 import { z } from 'zod';
 import { config } from '../config.js';
-import type { AiInput, Recomendacion, RecommendationProvider } from './types.js';
+import type { AiCfg, AiInput, Recomendacion, RecommendationProvider } from './types.js';
 
-export const SYSTEM = `Eres un asistente de bienestar estudiantil. Recibes el estado de los indicadores de un estudiante (puntajes, semáforo y variación), sin datos que lo identifiquen. Redacta de 3 a 5 recomendaciones prácticas, breves y no clínicas, e indica de qué indicador proviene cada una. No diagnostiques ni predigas, no inventes cifras ni afirmes causalidad. Si "alerta" es verdadero, incluye una recomendación de categoría APOYO que sugiera acudir a bienestar universitario. Responde SOLO con un arreglo JSON: [{"categoria":"INTERACCION|ACTIVIDAD|AUTOCUIDADO|APOYO","indicador":"KPI-05","texto":"..."}].`;
+export const SYSTEM = `Eres un asistente de bienestar estudiantil. Recibes el estado de los indicadores de un estudiante (puntajes, semáforo y variación), sin datos que lo identifiquen. Redacta de 3 a 5 recomendaciones prácticas, breves y no clínicas, e indica de qué indicador proviene cada una. No diagnostiques ni predigas, no inventes cifras ni afirmes causalidad. Si "alerta" es verdadero, incluye una recomendación de categoría APOYO que sugiera acudir a bienestar universitario. Responde SOLO con un arreglo JSON: [{"categoria":"INTERACCION|ACTIVIDAD|AUTOCUIDADO|APOYO","indicador":"KPI-06","texto":"..."}].`;
 
 const schema = z.array(z.object({
   categoria: z.enum(['INTERACCION', 'ACTIVIDAD', 'AUTOCUIDADO', 'APOYO']),
@@ -26,17 +26,17 @@ export function parseReply(text: string): Recomendacion[] {
 
 export const bedrockProvider: RecommendationProvider = {
   name: 'bedrock',
-  async recommend(input: AiInput) {
-    if (!config.ai.modelId) throw new Error('BEDROCK_MODEL_ID no configurado');
+  async recommend(input: AiInput, cfg: AiCfg) {
+    if (!cfg.modelo) throw new Error('Falta el ID del modelo de Bedrock');
     const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
-    const client = new BedrockRuntimeClient({ region: config.ai.region });
+    const client = new BedrockRuntimeClient({ region: cfg.baseUrl || 'us-east-1' });
     let lastErr: unknown;
     for (let attempt = 0; attempt <= config.ai.retries; attempt++) {
       const ac = new AbortController();
       const t = setTimeout(() => ac.abort(), config.ai.timeoutMs);
       try {
         const res = await client.send(new ConverseCommand({
-          modelId: config.ai.modelId,
+          modelId: cfg.modelo,
           system: [{ text: SYSTEM }],
           messages: [{ role: 'user', content: [{ text: JSON.stringify(payload(input)) }] }],
           inferenceConfig: { maxTokens: 700, temperature: 0.3 },
