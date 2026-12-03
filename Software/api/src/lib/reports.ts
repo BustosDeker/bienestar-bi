@@ -287,7 +287,7 @@ async function r5(c: Ctx): Promise<Built> {
   const weeks = [...new Set(h.data.filter((x) => x.gc === 0).map((x) => x.col as number))].sort((x, y) => x - y);
   const rows: Row[] = [];
   for (const [cb, kpi, title] of [
-    [h, 'KPI-05', L(c, 'Horas semanales de interacción social significativa', 'Weekly hours of meaningful interaction')],
+    [h, 'KPI-06', L(c, 'Horas semanales de interacción social significativa', 'Weekly hours of meaningful interaction')],
     [d, 'KPI-07', L(c, 'Días semanales de actividad física', 'Weekly days of physical activity')]] as const) {
     rows.push({ type: 'group', label: title, cells: {} });
     const cells = (keys: number[]) => byCols(weeks, (w) => cell(c, cb.get(keys, w), kpi));

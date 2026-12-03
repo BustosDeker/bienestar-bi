@@ -13,7 +13,7 @@ export default defineConfig({
       manifest: {
         name: 'Bienestar · BI',
         short_name: 'Bienestar',
-        description: 'Seguimiento del bienestar subjetivo de estudiantes universitarios',
+        description: 'Evaluación y mejora del bienestar subjetivo de estudiantes universitarios con BI y recomendaciones con IA',
         theme_color: '#0F9D8A',
         background_color: '#FAFAF9',
         display: 'standalone',

@@ -32,7 +32,7 @@ React + Vite (PWA)  ──/api──►  Hono (Node 20, adaptador Lambda)  ─�
 |---|---|
 | `app.ts` | Rutas y matriz de permisos |
 | `lib/model.ts` | Medidas, dimensiones, jerarquías y matriz de cruces válidos |
-| `lib/kpi.ts` | Los 8 KPI y su consulta demostrativa |
+| `lib/kpi.ts` | Los 9 KPI y su consulta demostrativa |
 | `lib/reports.ts` | Reportes 1–8 con `GROUPING SETS` y drill-across |
 | `lib/explore.ts`, `lib/drivers.ts` | Explorador y asociaciones |
 | `lib/student.ts`, `lib/bienestar.ts` | Perfiles |

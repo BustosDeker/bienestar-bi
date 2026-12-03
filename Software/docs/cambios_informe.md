@@ -6,7 +6,7 @@ La aplicación y los scripts ya reflejan esta versión. El Word todavía describ
 
 | Antes | Ahora |
 |---|---|
-| 10 KPI | **8 KPI** (5 de medición, 2 de factores, 1 de alerta) |
+| 10 KPI | **9 KPI** (5 de medición, 3 de factores —horas y calidad de la interacción, días de actividad— y 1 de alerta) |
 | 8 dimensiones, 6 hechos, 20 medidas | **9 dimensiones, 7 hechos, 24 medidas** |
 | `DimNivelBienestar` | **`DimTrayectoria`** (nivel, cambio y uso de recomendaciones) |
 | — | **`DimDominio`** y **`Hecho_Dominio`** |
@@ -22,11 +22,14 @@ La aplicación y los scripts ya reflejan esta versión. El Word todavía describ
 | **KPI-05** | **Índice de cambio neto (−1 a +1)** (nuevo) | **ΣCambioSWLS ÷ ΣNroConVariacion** | **≥ +0.10 / 0 a < +0.10 / < 0** |
 | KPI-06 | Horas semanales de interacción significativa (antes KPI-05) | ΣHorasSemana ÷ ΣNroRegistrosSemana | ≥ 10 / 5 a < 10 / < 5 |
 | KPI-07 | Días semanales de actividad física | ΣDiasActividadFisica ÷ ΣNroRegistrosSemana | ≥ 3 / 1 a < 3 / < 1 |
+| KPI-09 | **Calidad de las interacciones** (1 a 5) | ΣValoracionInteraccion ÷ ΣNroInteracciones | ≥ 4 / 3 a < 4 / < 3 |
 | KPI-08 | **Índice de alerta** (antes «índice de seguimiento») (0 a 1) | ΣAlertaBienestar ÷ ΣNroEncuestas | < 0.10 / 0.10 a 0.20 / > 0.20 (menor es mejor) |
 
-**Salen como KPI:** calidad relacional (antes KPI-06), índice de cierre de seguimientos (KPI-09) e índice de aplicación de recomendaciones (KPI-10). Siguen en el modelo y en los reportes 3 y 8; el de aplicación se declara como indicador de gestión que mide uso, no efecto.
+**Salen como KPI:** índice de cierre de seguimientos (antes KPI-09) e índice de aplicación de recomendaciones (antes KPI-10). Siguen en el modelo y en el reporte 8; el de aplicación se declara como indicador de gestión que mide uso, no efecto.
 
-Objetivos: OE1 → KPI-01 a 05; OE2 → KPI-06; OE3 → KPI-07; OE4 → KPI-08 y las recomendaciones (que se evalúan con el análisis del Reporte 8, bloque B).
+**Vuelve como KPI-09:** la calidad relacional (antes KPI-06), ahora «Calidad de las interacciones» (valoración media de 1 a 5, ΣValoracionInteraccion ÷ ΣNroInteracciones). Es la medida de calidad del vínculo que pide el marco de Waldinger y Schulz (2023) y complementa a las horas del KPI-06; su valor coincide con el total del Reporte 3, bloque B.
+
+Objetivos: OE1 → KPI-01 a 05; OE2 → KPI-06 y KPI-09; OE3 → KPI-07; OE4 → KPI-08 y las recomendaciones (que se evalúan con el análisis del Reporte 8, bloque B).
 
 Respaldo para anotar en la Tabla 12: KPI-05 → Liu (2022) y Zaninotto et al. (2025), que estudian el cambio entre mediciones; los umbrales del cambio y de todo el semáforo siguen siendo propuestas a calibrar.
 

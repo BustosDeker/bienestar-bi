@@ -162,7 +162,7 @@ CREATE TABLE USUARIO (
   id_usuario     INT IDENTITY(1,1) PRIMARY KEY,
   cod_estudiante INT NULL REFERENCES ESTUDIANTE(cod_estudiante),
   correo         VARCHAR(120) NOT NULL UNIQUE,
-  rol            VARCHAR(12)  NOT NULL CHECK (rol IN ('ESTUDIANTE','BIENESTAR','ADMIN')),
+  rol            VARCHAR(12)  NOT NULL CHECK (rol IN ('ESTUDIANTE','BIENESTAR')),
   activo         BIT NOT NULL DEFAULT 1,
   CHECK ((rol = 'ESTUDIANTE' AND cod_estudiante IS NOT NULL)
       OR (rol <> 'ESTUDIANTE' AND cod_estudiante IS NULL))

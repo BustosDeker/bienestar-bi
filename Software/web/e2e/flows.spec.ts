@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BIENESTAR, DOCENTE, login, prepare, student } from './helpers';
+import { BIENESTAR, login, prepare, student } from './helpers';
 
 const errors: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -102,10 +102,10 @@ test('ejecutar el ETL y ver la auditoría', async ({ page }) => {
   await expect(page.getByText('DQ-01 · Encuestas con 25 respuestas')).toBeVisible();
 });
 
-test('8 KPI con semáforo, consulta SQL y mismo valor en el laboratorio y en el reporte 6', async ({ page }) => {
+test('9 KPI con semáforo, consulta SQL y mismo valor en el laboratorio y en el reporte 6', async ({ page }) => {
   await login(page, BIENESTAR);
   await page.goto('/');
-  await expect(page.locator('article[data-kpi]')).toHaveCount(8);
+  await expect(page.locator('article[data-kpi]')).toHaveCount(9);
   const card = page.locator('article[data-kpi="KPI-01"]');
   await expect(card.getByText(/^\s*(Bueno|Regular|Malo)$/)).toBeVisible();
   const value = (await card.getByTestId('kpi-value').textContent())!;
@@ -169,26 +169,18 @@ test('configuración, drivers, recomendaciones y evidencia', async ({ page }) =>
   await expect(page.getByRole('status').filter({ hasText: 'Configuración guardada' })).toBeVisible();
   await page.goto('/drivers');
   await expect(page.getByText('Correlación no es causalidad.')).toBeVisible();
+  await expect(page.getByTestId('habit-bands').locator('[data-habit]')).toHaveCount(3);   // SWLS según el semáforo de KPI-06, KPI-07 y KPI-09
   await page.goto('/recomendaciones');
   await expect(page.getByTestId('rec-index')).toBeVisible();
   await page.goto('/evidencia');
-  await expect(page.getByRole('heading', { name: 'Antecedentes (4)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Antecedentes (5)' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Marco de referencia' })).toBeVisible();
-});
-
-test('modo docente: sin seguimientos ni cambios de reglas', async ({ page }) => {
-  await login(page, DOCENTE);
-  await page.goto('/seguimientos');
-  await expect(page).toHaveURL(/\/$/);
-  await page.goto('/configuracion');
-  await expect(page.getByText('Modo docente: solo lectura.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Guardar reglas' })).toHaveCount(0);
 });
 
 test('paleta Ctrl+K, idioma y tema', async ({ page }) => {
   await login(page, BIENESTAR);
   await page.goto('/');
-  await expect(page.locator('article[data-kpi]')).toHaveCount(8);
+  await expect(page.locator('article[data-kpi]')).toHaveCount(9);
   await page.keyboard.press('Control+k');
   await expect(page.getByPlaceholder('Escribe una página o acción…')).toBeFocused();
   await page.keyboard.type('Evidencia');
@@ -220,4 +212,31 @@ test('Bienestar elige el proveedor de IA y su clave desde la aplicación', async
   await page.getByRole('button', { name: 'Guardar asistente' }).click();
   await page.reload();
   await expect(page.getByLabel('Proveedor')).toHaveValue('rules');
+});
+
+test('el estudiante pide la interpretación de sus resultados', async ({ page }) => {
+  await login(page, student(1001));
+  await page.goto('/mi');
+  await expect(page.getByTestId('peaks')).toContainText('¿Qué había detrás de cada medición?');
+  await page.getByRole('button', { name: 'Interpretar con IA' }).click();
+  await expect(page.getByTestId('interp-summary')).toBeVisible();
+  await expect(page.getByTestId('interp-level')).toContainText('Nivel orientativo de atención');
+  await expect(page.getByText('No es un diagnóstico clínico')).toBeVisible();
+  await page.screenshot({ path: process.env.IA_SHOT2 ?? 'test-results/interp-student.png', fullPage: false });
+});
+
+test('Bienestar interpreta el resumen, un reporte y si las recomendaciones ayudan', async ({ page }) => {
+  await login(page, BIENESTAR);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Interpretar con IA' }).click();
+  await expect(page.getByTestId('interp-summary')).toContainText('indicadores');
+  await page.goto('/reportes?r=3');
+  await page.getByRole('button', { name: 'Interpretar con IA' }).click();
+  await expect(page.getByTestId('interp-summary')).toBeVisible();
+  await page.goto('/recomendaciones');
+  await expect(page.getByRole('heading', { name: '¿Ayudan las recomendaciones?' })).toBeVisible();
+  await expect(page.getByTestId('helps-table')).toContainText('Aplicó');
+  await page.getByRole('button', { name: 'Interpretar con IA' }).click();
+  await expect(page.getByTestId('interp-summary')).toBeVisible();
+  await page.screenshot({ path: process.env.IA_SHOT3 ?? 'test-results/interp-admin.png', fullPage: true });
 });

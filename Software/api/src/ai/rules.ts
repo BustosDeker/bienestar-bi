@@ -27,10 +27,10 @@ const val = (i: AiInput, codigo: string) => i.indicadores.find((x) => x.codigo =
 export function triggered(i: AiInput): Recomendacion[] {
   const out: Recomendacion[] = [];
   const add = (categoria: Categoria, indicador: string) => out.push({ categoria, indicador, texto: T[categoria].accion[i.lang] });
-  const horas = val(i, 'KPI-06'), valoracion = val(i, 'VALORACION'), dias = val(i, 'KPI-07'), balance = val(i, 'KPI-02');
+  const horas = val(i, 'KPI-06'), valoracion = val(i, 'KPI-09'), dias = val(i, 'KPI-07'), balance = val(i, 'KPI-02');
   if (i.seguimientoAbierto) add('APOYO', 'KPI-08');
   if (horas !== null && horas < i.umbrales.horas) add('INTERACCION', 'KPI-06');
-  else if (valoracion !== null && valoracion < i.umbrales.valoracion) add('INTERACCION', 'VALORACION');
+  else if (valoracion !== null && valoracion < i.umbrales.valoracion) add('INTERACCION', 'KPI-09');
   if (dias !== null && dias < i.umbrales.dias) add('ACTIVIDAD', 'KPI-07');
   if (balance !== null && balance < i.umbrales.balance) add('AUTOCUIDADO', 'KPI-02');
   return out;

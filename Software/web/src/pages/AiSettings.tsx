@@ -23,13 +23,15 @@ export function AiSettings({ data, readOnly }: { data: AiSettingsData; readOnly:
   const [borrar, setBorrar] = useState(false);
   const [test, setTest] = useState<TestResult | null>(null);
   const [testing, setTesting] = useState(false);
+  const [models, setModels] = useState<{ ok: boolean; modelos: string[]; error?: string } | null>(null);
+  const [listing, setListing] = useState(false);
   const save = useSend<object>('PUT', '/api/config/ia', t('config.saved'));
   const isRules = preset.tipo === 'rules';
   const stored = actual.proveedor === prov && actual.tieneClave && !borrar;
 
   const choose = (id: string) => {
     const p = presets.find((x) => x.id === id)!;
-    setProv(id); setModelo(p.modelo); setBaseUrl(p.baseUrl); setApiKey(''); setBorrar(false); setTest(null);
+    setProv(id); setModelo(p.modelo); setBaseUrl(p.baseUrl); setApiKey(''); setBorrar(false); setTest(null); setModels(null);
   };
   const body = () => ({ proveedor: prov, modelo, baseUrl, apiKey: apiKey || undefined, borrarClave: borrar || undefined });
   const probar = async () => {
@@ -37,6 +39,13 @@ export function AiSettings({ data, readOnly }: { data: AiSettingsData; readOnly:
     try { setTest(await api<TestResult>('/api/config/ia/probar', { method: 'POST', body: body() })); }
     catch (e) { toast.error((e as Error).message); }
     finally { setTesting(false); }
+  };
+
+  const listar = async () => {
+    setListing(true); setModels(null);
+    try { setModels(await api<{ ok: boolean; modelos: string[]; error?: string }>('/api/config/ia/modelos', { method: 'POST', body: body() })); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setListing(false); }
   };
 
   return (
@@ -52,12 +61,12 @@ export function AiSettings({ data, readOnly }: { data: AiSettingsData; readOnly:
         </Field>
         {!isRules && (
           <Field label={t('config.ai.model')}>
-            <input className="input touch" value={modelo} disabled={readOnly} required onChange={(e) => setModelo(e.target.value)} autoComplete="off" spellCheck={false} />
+            <input className="input touch" value={modelo} disabled={readOnly} required list="ai-models" onChange={(e) => setModelo(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
         )}
         {!isRules && (
           <Field label={preset.tipo === 'bedrock' ? t('config.ai.region') : t('config.ai.baseUrl')} hint={preset.tipo === 'gemini' || preset.tipo === 'anthropic' ? t('config.ai.baseOptional') : undefined}>
-            <input className="input touch" value={baseUrl} disabled={readOnly} onChange={(e) => setBaseUrl(e.target.value)} autoComplete="off" spellCheck={false} />
+            <input className="input touch" value={baseUrl} disabled={readOnly} placeholder={preset.baseUrl} onChange={(e) => setBaseUrl(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
         )}
         {!isRules && preset.tipo !== 'bedrock' && (
@@ -74,7 +83,19 @@ export function AiSettings({ data, readOnly }: { data: AiSettingsData; readOnly:
       {!readOnly && (
         <div className="flex flex-wrap gap-2">
           <button className="btn btn-primary touch" disabled={save.isPending}>{t('config.ai.save')}</button>
+          {!isRules && preset.tipo !== 'bedrock' && <button type="button" className="btn touch" disabled={listing} onClick={listar}>{listing ? t('config.ai.listing') : t('config.ai.models')}</button>}
           {!isRules && <button type="button" className="btn touch" disabled={testing} onClick={probar}>{testing ? t('config.ai.testing') : t('config.ai.test')}</button>}
+        </div>
+      )}
+      {models && (
+        <div role="status" className="rounded border border-line p-3 text-label" data-testid="ai-models">
+          {models.ok ? (
+            <>
+              <p className="font-medium">{t('config.ai.modelsFound', { n: models.modelos.length })}</p>
+              <datalist id="ai-models">{models.modelos.map((m) => <option key={m} value={m} />)}</datalist>
+              <div className="mt-2 flex flex-wrap gap-1">{models.modelos.slice(0, 40).map((m) => <button type="button" key={m} className={`rounded-full border px-2 py-0.5 ${m === modelo ? 'border-accent bg-accent-soft' : 'border-line'}`} onClick={() => setModelo(m)}>{m}</button>)}</div>
+            </>
+          ) : <p className="font-medium text-bad-t">{t('config.ai.modelsFail', { error: models.error })}</p>}
         </div>
       )}
       {test && (

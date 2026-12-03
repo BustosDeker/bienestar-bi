@@ -29,4 +29,6 @@ export interface AiCfg { tipo: AiTipo; modelo: string; baseUrl: string; apiKey: 
 export interface RecommendationProvider {
   name: AiTipo;
   recommend(input: AiInput, cfg: AiCfg): Promise<Recomendacion[]>;
+  /** Completa un texto (sistema + usuario → respuesta); lo usan también las interpretaciones. Las reglas no lo tienen. */
+  complete?(system: string, user: string, cfg: AiCfg): Promise<string>;
 }

@@ -173,7 +173,8 @@ INSERT INTO CONFIG_KPI VALUES
  ('KPI-05','Índice de cambio neto','MAYOR',0.10,0),
  ('KPI-06','Horas semanales de interacción significativa','MAYOR',10,5),
  ('KPI-07','Días semanales de actividad física','MAYOR',3,1),
- ('KPI-08','Índice de alerta','MENOR',0.10,0.20);
+ ('KPI-08','Índice de alerta','MENOR',0.10,0.20),
+ ('KPI-09','Calidad de las interacciones','MAYOR',4,3);
 CREATE TABLE AUDITORIA_ETL (
   id_run     INT IDENTITY(1,1) PRIMARY KEY,
   paso       VARCHAR(60)  NOT NULL,

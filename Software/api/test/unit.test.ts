@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { bedrockProvider, parseReply, payload } from '../src/ai/bedrock.js';
+import { listModels } from '../src/ai/http.js';
 import { callProvider, recommend } from '../src/ai/index.js';
+import { adminRules, interpretAggregate, interpretStudent, studentPayload, studentRules } from '../src/ai/interpret.js';
+import { compactReport } from '../src/lib/aggregates.js';
 import { rulesProvider, triggered } from '../src/ai/rules.js';
 import { PRESETS, decrypt, encrypt, settingsSchema } from '../src/ai/settings.js';
 import type { AiCfg, AiInput } from '../src/ai/types.js';
@@ -39,8 +42,9 @@ describe('KPI como cociente de dos medidas', () => {
     ['KPI-01', 'PuntajeSWLS', 'NroEncuestas'], ['KPI-02', 'BalanceAfectivo', 'NroEncuestas'], ['KPI-03', 'PuntajeFlorecimiento', 'NroEncuestas'],
     ['KPI-04', 'BienestarSuficiente', 'NroEncuestas'], ['KPI-05', 'CambioSWLS', 'NroConVariacion'], ['KPI-06', 'HorasSemana', 'NroRegistrosSemana'],
     ['KPI-07', 'DiasActividadFisica', 'NroRegistrosSemana'], ['KPI-08', 'AlertaBienestar', 'NroEncuestas'],
+    ['KPI-09', 'ValoracionInteraccion', 'NroInteracciones'],
   ];
-  it('hay exactamente 8 KPI con sus fórmulas', () => expect(KPIS.map((k) => [k.id, k.num, k.den])).toEqual(esperado));
+  it('hay exactamente 9 KPI con sus fórmulas', () => expect(KPIS.map((k) => [k.id, k.num, k.den])).toEqual(esperado));
   it.each(KPIS)('$id: dos medidas del mismo hecho, con denominador de conteo', (d) => {
     expect(MEASURES[d.num]).toBe(d.fact);
     expect(MEASURES[d.den]).toBe(d.fact);
@@ -132,6 +136,32 @@ describe('recomendaciones', () => {
       expect(await recommend(input, { proveedor, cfg: { tipo, modelo: 'm', baseUrl: 'https://x.test/v1', apiKey: '' } })).toMatchObject({ provider: 'rules', fallback: true });
     }
   });
+  it('listar modelos: cada protocolo usa su URL y su cabecera; un 404 muestra el mensaje del proveedor y no se reintenta', async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    let calls = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: string, init: RequestInit) => {
+      calls++;
+      const url = String(u);
+      seen.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+      if (url.includes('retirado')) return new Response(JSON.stringify({ error: { message: 'The model `x` has been decommissioned' } }), { status: 404 });
+      if (url.includes('googleapis')) return new Response(JSON.stringify({ models: [{ name: 'models/gemini-a', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] }));
+      if (url.includes('anthropic')) return new Response(JSON.stringify({ data: [{ id: 'claude-x' }] }));
+      return new Response(JSON.stringify({ data: [{ id: 'm1' }, { id: 'm2' }] }));
+    }) as typeof fetch;
+    try {
+      expect(await listModels({ tipo: 'gemini', modelo: '', baseUrl: '', apiKey: 'k1' })).toEqual(['gemini-a']);
+      expect(await listModels({ tipo: 'anthropic', modelo: '', baseUrl: '', apiKey: 'k2' })).toEqual(['claude-x']);
+      expect(await listModels({ tipo: 'openai', modelo: '', baseUrl: 'https://api.groq.com/openai/v1/', apiKey: 'k3' })).toEqual(['m1', 'm2']);
+      expect(seen.map((x) => x.url)).toEqual(['https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', 'https://api.anthropic.com/v1/models?limit=100', 'https://api.groq.com/openai/v1/models']);
+      expect(seen[0]!.headers['x-goog-api-key']).toBe('k1');
+      expect(seen[2]!.headers.authorization).toBe('Bearer k3');
+      await expect(listModels({ tipo: 'gemini', modelo: '', baseUrl: '', apiKey: '' })).rejects.toThrow('clave');
+      calls = 0;
+      await expect(callProvider(input, { tipo: 'openai', modelo: 'x', baseUrl: 'https://retirado.test/v1', apiKey: 'k' })).rejects.toThrow('HTTP 404: The model `x` has been decommissioned');
+      expect(calls).toBe(1);   // un 4xx no se reintenta
+    } finally { globalThis.fetch = real; }
+  });
   it('Gemini, Anthropic y compatibles con OpenAI: usan su protocolo y quedan como IA (fetch simulado)', async () => {
     const txt = JSON.stringify([{ categoria: 'ACTIVIDAD', indicador: 'KPI-07', texto: 'Camina 20 minutos al día.' }]);
     const seen: { url: string; headers: Record<string, string> }[] = [];
@@ -173,7 +203,7 @@ describe('sesión y permisos', () => {
     const t = signToken({ uid: 1, sub: 'a@demo.edu', rol: 'ESTUDIANTE', cod: 1001 });
     expect(verifyToken(t)?.cod).toBe(1001);
     expect(verifyToken(t.slice(0, -4) + 'AAAA')).toBeNull();
-    expect(verifyToken(signToken({ uid: 1, sub: 'a@demo.edu', rol: 'ADMIN' }, -10))).toBeNull();
+    expect(verifyToken(signToken({ uid: 1, sub: 'a@demo.edu', rol: 'BIENESTAR' }, -10))).toBeNull();
   });
   it('matriz de permisos', () => {
     expect(allowed('ESTUDIANTE', 'GET', '/api/kpis')).toBe(false);
@@ -182,9 +212,76 @@ describe('sesión y permisos', () => {
     expect(allowed('BIENESTAR', 'PATCH', '/api/seguimientos/3')).toBe(true);
     expect(allowed('BIENESTAR', 'GET', '/api/mis-resultados')).toBe(false);
     expect(allowed('BIENESTAR', 'PATCH', '/api/recomendaciones')).toBe(false);
-    expect(allowed('ADMIN', 'GET', '/api/seguimientos')).toBe(false);
-    expect(allowed('ADMIN', 'PUT', '/api/config/kpi')).toBe(false);
-    expect(allowed('ADMIN', 'POST', '/api/sql')).toBe(true);
+    expect(allowed('BIENESTAR', 'POST', '/api/sql')).toBe(true);
+    expect(allowed('ESTUDIANTE', 'PUT', '/api/config/ia')).toBe(false);
+    expect(allowed('ESTUDIANTE', 'POST', '/api/ai/interpretar/agregado')).toBe(false);
+    expect(allowed('ADMIN' as never, 'GET', '/api/kpis')).toBe(false);   // ya no existe el rol Docente
     expect(allowed('BIENESTAR', 'DELETE', '/api/kpis')).toBe(false);
+  });
+});
+
+describe('interpretación del diagnóstico con IA', () => {
+  const ok: AiInput = { ...input, alerta: false, seguimientoAbierto: false, indicadores: [
+    { codigo: 'KPI-01', nombre: 'Satisfacción', valor: 28, estado: 'bueno', variacion: 2 },
+    { codigo: 'KPI-02', nombre: 'Balance', valor: 8, estado: 'bueno', variacion: null },
+    { codigo: 'KPI-06', nombre: 'Horas', valor: 12, estado: 'bueno', variacion: null }] };
+
+  it('sin IA el respaldo por reglas da el nivel orientativo según semáforos y alerta', () => {
+    expect(studentRules(ok).nivel).toBe('BAJO');
+    expect(studentRules(input).nivel).toBe('ALTO');
+    const medio = studentRules({ ...ok, indicadores: [{ ...ok.indicadores[0]!, estado: 'malo' }, ok.indicadores[1]!] });
+    expect(medio.nivel).toBe('MEDIO');
+    expect(studentRules({ ...input, lang: 'en' }).resumen).toMatch(/red/);
+    expect(studentRules({ ...ok, indicadores: [] }).hallazgos).toHaveLength(1);
+  });
+  it('relaciona hábitos con bienestar sin afirmar causalidad', () => {
+    const r = studentRules({ ...ok, indicadores: [{ ...ok.indicadores[0]!, estado: 'regular' }, { codigo: 'KPI-06', nombre: 'Horas', valor: 2, estado: 'malo', variacion: null }] });
+    expect(r.hallazgos.join(' ')).toMatch(/asociación/);
+  });
+  it('a la IA solo llega el estado de los indicadores', () => {
+    const p = studentPayload({ ...input, ...({ cod_estudiante: 1001, correo: 'a@b.c' } as object) });
+    expect(Object.keys(p).sort()).toEqual(['alerta', 'dominiosSuficientes', 'idioma', 'indicadores', 'seguimientoAbierto']);
+    expect(JSON.stringify(p)).not.toMatch(/cod_estudiante|correo|1001/);
+  });
+  it('con proveedor responde como IA, fuerza nivel ALTO si hay alerta y cae a reglas si la respuesta es inválida', async () => {
+    const real = globalThis.fetch;
+    const cfg: AiCfg = { tipo: 'openai', modelo: 'm', baseUrl: 'https://x.test/v1', apiKey: 'k' };
+    const reply = (content: string) => (async () => new Response(JSON.stringify({ choices: [{ message: { content } }] }))) as unknown as typeof fetch;
+    try {
+      globalThis.fetch = reply(JSON.stringify({ resumen: 'Tu bienestar tiene margen de mejora.', hallazgos: ['Tu balance afectivo está bajo.'], nivel: 'BAJO', razones: [] }));
+      const a = await interpretStudent(input, { proveedor: 'groq', cfg });
+      expect(a).toMatchObject({ origen: 'IA', provider: 'groq', fallback: false, nivel: 'ALTO' });
+      expect(a.aviso).toMatch(/no es un diagnóstico/i);
+      globalThis.fetch = reply('esto no es json');
+      expect(await interpretStudent(ok, { proveedor: 'groq', cfg })).toMatchObject({ origen: 'REGLA', fallback: true, nivel: 'BAJO' });
+      globalThis.fetch = reply(JSON.stringify({ resumen: 'Lectura del periodo.', hallazgos: ['El KPI-01 está en verde.'], atencion: [] }));
+      expect(await interpretAggregate('kpis', { periodo: '2026-II', kpis: [] }, 'es', { proveedor: 'groq', cfg })).toMatchObject({ origen: 'IA', hallazgos: ['El KPI-01 está en verde.'] });
+    } finally { globalThis.fetch = real; }
+  });
+  it('lectura por reglas de los KPI, del impacto y de un reporte', () => {
+    const kpis = adminRules('kpis', { periodo: '2026-II', kpis: [
+      { codigo: 'KPI-01', nombre: 'Satisfacción', valor: 27, semaforo: 'bueno', variacion: 1 },
+      { codigo: 'KPI-08', nombre: 'Alerta', valor: 0.3, semaforo: 'malo', variacion: -0.05 },
+      { codigo: 'KPI-05', nombre: 'Cambio', valor: null, semaforo: null, variacion: null }] }, 'es');
+    expect(kpis.resumen).toMatch(/1 indicadores están en verde/);
+    expect(kpis.atencion.join(' ')).toMatch(/Alerta está en rojo/);
+    expect(kpis.atencion.join(' ')).toMatch(/anonimato/);
+    const bloqueB = { titulo: 'CAMBIO DEL SWLS SEGÚN EL USO DE RECOMENDACIONES', columnas: ['1', '2'], filas: [
+      { fila: 'Aplicó', tipo: 'data', celdas: { '1': { v: 0.05 }, '2': { v: 0.08 } } }, { fila: 'No aplicó', tipo: 'data', celdas: { '1': { v: 0.02 }, '2': { v: 0.03 } } }] };
+    const imp = adminRules('reporte', { titulo: 'R8', periodo: '2026-II', bloques: [bloqueB] }, 'es');
+    expect(imp.resumen).toMatch(/mayor entre quienes aplicaron/);
+    expect(imp.resumen).toMatch(/\+0\.08/);
+    expect(imp.atencion[0]).toMatch(/asociación/);
+    expect(adminRules('reporte', { titulo: 'R8', periodo: 'x', bloques: [{ ...bloqueB, filas: [{ fila: 'Aplicó', tipo: 'data', celdas: { '1': { v: null }, '2': { v: null } } }, bloqueB.filas[1]] }] }, 'en').resumen).toMatch(/Not enough visible data/);
+    const rep = adminRules('reporte', { titulo: 'R3', periodo: '2026-II', bloques: [{ titulo: 'B1', filas: [
+      { fila: 'Escuela A', tipo: 'data', celdas: { KPI: { v: 1, e: 'malo' } } }, { fila: 'Escuela B', tipo: 'data', celdas: { KPI: { v: null } } }] }] }, 'es');
+    expect(rep.atencion.join(' ')).toMatch(/En rojo: B1: Escuela A/);
+    expect(rep.atencion.join(' ')).toMatch(/suprimidas/);
+  });
+  it('el reporte se reduce a títulos, columnas y celdas, y las suprimidas viajan como null', () => {
+    const c = compactReport({ n: 1, title: 'R', periodo: '2026-II', medicion: 1, note: '', measures: [], sql: [], blocks: [{ title: 'B', subtitle: '', colGroup: '', rowHeader: '', columns: [{ key: 'a', label: 'A' }],
+      rows: [{ type: 'data', label: 'x', cells: { a: { v: 5, sup: true } } }, { type: 'data', label: 'y', cells: { a: { v: 7, e: 'bueno' } } }] }] });
+    expect(c.bloques[0]!.filas[0]!.celdas.A).toEqual({ v: null });
+    expect(c.bloques[0]!.filas[1]!.celdas.A).toEqual({ v: 7, e: 'bueno' });
   });
 });

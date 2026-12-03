@@ -2,6 +2,7 @@ import clsx from 'clsx';
 import { AlertTriangle, CheckCircle2, CircleAlert, Download, EyeOff, Printer } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
+import Interpretation from '../components/Interpretation';
 import SqlButton from '../components/SqlButton';
 import { ErrorState, Loading, PageHeader, useTitle } from '../components/ui';
 import { useGet, useQS } from '../lib/hooks';
@@ -88,6 +89,7 @@ export default function Reports() {
               <button className="btn" onClick={() => window.print()}><Printer size={14} aria-hidden /> PDF</button>
             </div>
           </div>
+          <div className="no-print"><Interpretation key={`${n}|${qs}`} path={`/api/ai/interpretar/agregado?${qs}`} body={{ tipo: 'reporte', n }} title={t('interp.reportTitle', { n })} hint={t('interp.adminHint')} /></div>
           {q.data.blocks.map((b) => <ReportBlock key={b.title} b={b} />)}
           <p className="text-label text-muted">{q.data.note} {t('reports.kNote')}</p>
         </div>

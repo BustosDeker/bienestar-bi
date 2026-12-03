@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import Chart, { axisStyle } from '../components/Chart';
+import Interpretation from '../components/Interpretation';
 import KpiCard, { goal } from '../components/KpiCard';
 import { EmptyState, ErrorState, Loading, PageHeader, useTitle } from '../components/ui';
-import { useKpis } from '../lib/hooks';
+import { useKpis, useQS } from '../lib/hooks';
 import type { Kpi } from '../lib/types';
 import { ESTADO_CLASS, fmt, fmtSigned, SERIES } from '../lib/util';
 
@@ -79,6 +80,7 @@ export default function Overview() {
   const { t } = useTranslation();
   useTitle(t('nav.overview'));
   const q = useKpis();
+  const qs = useQS();
   const [trendId, setTrend] = useState('KPI-01');
   const [heatId, setHeat] = useState('KPI-01');
   if (q.isLoading) return <><PageHeader title={t('overview.title')} /><Loading rows={6} /></>;
@@ -97,6 +99,7 @@ export default function Overview() {
   return (
     <div className="space-y-5">
       <PageHeader title={t('overview.title')} subtitle={t('overview.subtitle', { periodo, ultima })} actions={<Link className="btn" to="/reportes">{t('overview.toReports')}</Link>} />
+      <Interpretation key={qs} path={`/api/ai/interpretar/agregado?${qs}`} body={{ tipo: 'kpis' }} title={t('interp.overviewTitle')} hint={t('interp.adminHint')} />
       {OES.map((oe) => (
         <section key={oe} aria-labelledby={oe}>
           <h2 id={oe} className="mb-2 text-section"><span className="text-accent-strong">{oe}</span> · {t(`oe.${oe}`)}</h2>

@@ -1,4 +1,4 @@
-/** Los 8 KPI: cada uno es Σmedida ÷ Σmedida de conteo sobre su tabla de hechos. */
+/** Los 9 KPI: cada uno es Σmedida ÷ Σmedida de conteo sobre su tabla de hechos. */
 import { config } from '../config.js';
 import { martPool, query, showSql, type Params } from './db.js';
 import { baseConds, where, type Filters } from './filters.js';
@@ -6,7 +6,7 @@ import { hidden } from './kanon.js';
 import { FACTS, type Fact, type Measure } from './model.js';
 import { estado, round2, type Estado, type Umbral } from './semaforo.js';
 
-export type KpiId = 'KPI-01' | 'KPI-02' | 'KPI-03' | 'KPI-04' | 'KPI-05' | 'KPI-06' | 'KPI-07' | 'KPI-08';
+export type KpiId = 'KPI-01' | 'KPI-02' | 'KPI-03' | 'KPI-04' | 'KPI-05' | 'KPI-06' | 'KPI-07' | 'KPI-08' | 'KPI-09';
 export interface KpiDef {
   id: KpiId; oe: 'OE1' | 'OE2' | 'OE3' | 'OE4'; num: Measure; den: Measure; fact: Fact; reporte: number;
   /** ultima: por defecto la última medición (encuesta). periodo: por defecto todo el periodo. */
@@ -21,6 +21,7 @@ export const KPIS: KpiDef[] = [
   { id: 'KPI-06', oe: 'OE2', num: 'HorasSemana', den: 'NroRegistrosSemana', fact: 'habito', reporte: 5, alcance: 'periodo' },
   { id: 'KPI-07', oe: 'OE3', num: 'DiasActividadFisica', den: 'NroRegistrosSemana', fact: 'habito', reporte: 5, alcance: 'periodo' },
   { id: 'KPI-08', oe: 'OE4', num: 'AlertaBienestar', den: 'NroEncuestas', fact: 'bienestar', reporte: 6, alcance: 'ultima' },
+  { id: 'KPI-09', oe: 'OE2', num: 'ValoracionInteraccion', den: 'NroInteracciones', fact: 'interaccion', reporte: 3, alcance: 'periodo' },
 ];
 
 export interface ConfigKpi extends Umbral { kpi: KpiId; nombre: string }

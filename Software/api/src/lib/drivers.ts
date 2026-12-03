@@ -52,11 +52,9 @@ ORDER BY difSWLS DESC`;
   return { sql, p };
 }
 
-function perStudent(f: Resolved) {
-  const p: Params = {};
-  const conds = baseConds(f, p);
-  const sql = `-- Drivers: una fila por estudiante para la correlación de Spearman
-WITH ${swlsCte(conds)},
+/** CTE por estudiante (hábitos y SWLS del periodo); la comparten la correlación y los tramos. */
+function studentCtes(conds: string[]) {
+  return `${swlsCte(conds)},
 hab AS (
   SELECT h.KeyEstudiante, HorasSemana = SUM(h.HorasSemana) / SUM(h.NroRegistrosSemana),
          DiasActividadFisica = SUM(h.DiasActividadFisica * 1.0) / SUM(h.NroRegistrosSemana), semanas = SUM(h.NroRegistrosSemana)
@@ -72,21 +70,50 @@ mins AS (
   SELECT h.KeyEstudiante, total = SUM(h.MinutosActividad * 1.0)
   FROM ${fromFact('actividad')}
   ${where([...conds, CLOSED_WEEK])}
-  GROUP BY h.KeyEstudiante)
-SELECT hab.HorasSemana, val.ValoracionInteraccion, hab.DiasActividadFisica,
-       MinutosActividad = ISNULL(mins.total, 0) / hab.semanas, PuntajeSWLS = swls.swls
-FROM swls
-JOIN hab ON hab.KeyEstudiante = swls.KeyEstudiante
-LEFT JOIN val ON val.KeyEstudiante = swls.KeyEstudiante
-LEFT JOIN mins ON mins.KeyEstudiante = swls.KeyEstudiante`;
+  GROUP BY h.KeyEstudiante),
+est AS (
+  SELECT hab.HorasSemana, val.ValoracionInteraccion, hab.DiasActividadFisica,
+         MinutosActividad = ISNULL(mins.total, 0) / hab.semanas, PuntajeSWLS = swls.swls
+  FROM swls
+  JOIN hab ON hab.KeyEstudiante = swls.KeyEstudiante
+  LEFT JOIN val ON val.KeyEstudiante = swls.KeyEstudiante
+  LEFT JOIN mins ON mins.KeyEstudiante = swls.KeyEstudiante)`;
+}
+
+function perStudent(f: Resolved) {
+  const p: Params = {};
+  const conds = baseConds(f, p);
+  const sql = `-- Drivers: una fila por estudiante para la correlación de Spearman
+WITH ${studentCtes(conds)}
+SELECT * FROM est`;
+  return { sql, p };
+}
+
+/** Los tramos de cada hábito son los del semáforo de su KPI (CONFIG_KPI): malo, regular y bueno. */
+export const TRAMOS = [
+  { variable: 'HorasSemana', kpi: 'KPI-06' },
+  { variable: 'DiasActividadFisica', kpi: 'KPI-07' },
+  { variable: 'ValoracionInteraccion', kpi: 'KPI-09' },
+] as const;
+
+function tramos(f: Resolved) {
+  const p: Params = {};
+  const conds = baseConds(f, p);
+  const parte = ({ variable, kpi }: (typeof TRAMOS)[number]) => `  SELECT variable = '${variable}', tramo = fn.estado, n = COUNT(*), swls = CAST(AVG(e.PuntajeSWLS) AS DECIMAL(9,2))
+  FROM est e CROSS APPLY (SELECT estado = dbo.fn_Semaforo('${kpi}', CAST(e.${variable} AS DECIMAL(9,2)))) fn
+  WHERE e.${variable} IS NOT NULL
+  GROUP BY fn.estado`;
+  const sql = `-- Drivers: SWLS promedio según el semáforo de cada hábito (KPI-06, KPI-07 y KPI-09)
+WITH ${studentCtes(conds)}
+${TRAMOS.map(parte).join('\n  UNION ALL\n')}`;
   return { sql, p };
 }
 
 export async function drivers(filters: Filters) {
   const f = await defaults(filters);
-  const v = ranking('vinculo', f), a = ranking('actividad', f), s = perStudent(f);
-  const [vinculos, actividades, students] = await Promise.all([
-    query<any>(martPool, v.sql, v.p), query<any>(martPool, a.sql, a.p), query<any>(martPool, s.sql, s.p),
+  const v = ranking('vinculo', f), a = ranking('actividad', f), s = perStudent(f), tr = tramos(f);
+  const [vinculos, actividades, students, tramoRows] = await Promise.all([
+    query<any>(martPool, v.sql, v.p), query<any>(martPool, a.sql, a.p), query<any>(martPool, s.sql, s.p), query<any>(martPool, tr.sql, tr.p),
   ]);
   const small = students.length < config.k;
   const matrix = DRIVER_VARS.map((x) => DRIVER_VARS.map((y) => {
@@ -96,9 +123,17 @@ export async function drivers(filters: Filters) {
     return rho === null ? null : Math.round(rho * 1000) / 1000;
   }));
   const safe = (rows: any[]) => rows.filter((r) => !hidden(r.n, config.k));
+  const orden = ['Malo', 'Regular', 'Bueno'];
+  const swlsRow = DRIVER_VARS.indexOf('PuntajeSWLS');
+  const habitos = TRAMOS.map(({ variable, kpi }) => ({
+    variable, kpi, rho: small ? null : matrix[swlsRow]![DRIVER_VARS.indexOf(variable)] ?? null,
+    tramos: tramoRows.filter((r) => r.variable === variable && r.tramo && !hidden(r.n, config.k))
+      .map((r) => ({ tramo: r.tramo as string, n: r.n as number, swls: r.swls as number }))
+      .sort((x, y) => orden.indexOf(x.tramo) - orden.indexOf(y.tramo)),
+  }));
   return {
     periodo: f.periodo, n: students.length, suppressed: small, vars: DRIVER_VARS, matrix,
-    vinculos: safe(vinculos), actividades: safe(actividades),
-    sql: [showSql(v.sql, v.p), showSql(a.sql, a.p), showSql(s.sql, s.p)],
+    vinculos: safe(vinculos), actividades: safe(actividades), habitos: small ? [] : habitos,
+    sql: [showSql(v.sql, v.p), showSql(a.sql, a.p), showSql(s.sql, s.p), showSql(tr.sql, tr.p)],
   };
 }

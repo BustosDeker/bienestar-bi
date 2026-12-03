@@ -6,7 +6,11 @@ import { useGet, useQS } from '../lib/hooks';
 import { fmt, fmtSigned } from '../lib/util';
 
 interface Rank { grupo: string; n: number; porSemana: number; swlsMas: number; swlsMenos: number; difSWLS: number }
-interface Data { periodo: string; n: number; suppressed: boolean; vars: string[]; matrix: (number | null)[][]; vinculos: Rank[]; actividades: Rank[]; sql: string[] }
+interface Habito { variable: string; kpi: string; rho: number | null; tramos: { tramo: 'Malo' | 'Regular' | 'Bueno'; n: number; swls: number }[] }
+interface Data { periodo: string; n: number; suppressed: boolean; vars: string[]; matrix: (number | null)[][]; vinculos: Rank[]; actividades: Rank[]; habitos: Habito[]; sql: string[] }
+
+const TONE = { Malo: '#C2410C', Regular: '#D97706', Bueno: '#0F9D8A' } as const;
+
 
 function Ranking({ title, unit, rows }: { title: string; unit: string; rows: Rank[] }) {
   const { t } = useTranslation();
@@ -34,6 +38,37 @@ function Ranking({ title, unit, rows }: { title: string; unit: string; rows: Ran
   );
 }
 
+/** SWLS promedio según el semáforo de cada hábito: ¿se ve la diferencia entre quien cumple la meta y quien no? */
+function Habits({ habitos }: { habitos: Habito[] }) {
+  const { t } = useTranslation();
+  const ax = axisStyle();
+  const strength = (r: number | null) => (r === null ? '' : Math.abs(r) >= 0.5 ? t('drivers.strong') : Math.abs(r) >= 0.3 ? t('drivers.moderate') : t('drivers.weak'));
+  return (
+    <section className="space-y-3" aria-labelledby="habits-swls">
+      <div>
+        <h2 id="habits-swls" className="text-section">{t('drivers.habitsTitle')}</h2>
+        <p className="text-label text-muted">{t('drivers.habitsHint')}</p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3" data-testid="habit-bands">
+        {habitos.map((h) => (
+          <div className="card" key={h.variable} data-habit={h.kpi}>
+            <h3 className="text-section">{t(`kpi.name.${h.kpi}`)}</h3>
+            <p className="text-label text-muted">{h.kpi} · {h.rho === null ? '—' : `ρ = ${fmt(h.rho)} (${strength(h.rho)}) · SWLS 5–35`}</p>
+            {h.tramos.length ? (
+              <Chart height={190} label={t(`kpi.name.${h.kpi}`)}
+                option={{ tooltip: { trigger: 'axis', confine: true }, grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
+                  xAxis: { type: 'category', data: h.tramos.map((x) => `${t(`estado.${x.tramo.toLowerCase()}`)} (n=${x.n})`), ...ax, axisLabel: { ...ax.axisLabel, interval: 0 } }, yAxis: { type: 'value', min: 5, max: 35, ...ax },
+                  series: [{ type: 'bar', data: h.tramos.map((x) => ({ value: x.swls, itemStyle: { color: TONE[x.tramo] } })), label: { show: true, position: 'top', color: ax.axisLabel.color } }] }}
+                table={{ columns: [t('drivers.band'), 'n', 'SWLS'], rows: h.tramos.map((x) => [t(`estado.${x.tramo.toLowerCase()}`), x.n, x.swls]) }} />
+            ) : <EmptyState title={t('common.noData')} />}
+          </div>
+        ))}
+      </div>
+      <p className="text-label text-muted">{t('drivers.marker')}</p>
+    </section>
+  );
+}
+
 export default function Drivers() {
   const { t } = useTranslation();
   useTitle(t('nav.drivers'));
@@ -48,6 +83,7 @@ export default function Drivers() {
       {q.error ? <ErrorState error={q.error} retry={() => q.refetch()} /> : null}
       {q.data && (q.data.suppressed ? <EmptyState title={t('privacy.suppressed')} /> : (
         <>
+          <Habits habitos={q.data.habitos} />
           <div className="grid gap-4 lg:grid-cols-2">
             <Ranking title={t('drivers.ties')} unit={t('drivers.hoursWeek')} rows={q.data.vinculos} />
             <Ranking title={t('drivers.activities')} unit={t('drivers.minutesWeek')} rows={q.data.actividades} />

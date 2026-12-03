@@ -1,17 +1,16 @@
 import { create } from 'zustand';
 import { api, ApiError } from './api';
 
-export type Rol = 'ESTUDIANTE' | 'BIENESTAR' | 'ADMIN';
+export type Rol = 'ESTUDIANTE' | 'BIENESTAR';
 export interface User { correo: string; rol: Rol; cod_estudiante: number | null }
 
 interface AuthState { user: User | null; ready: boolean; setUser: (u: User | null) => void }
 export const useAuth = create<AuthState>((set) => ({ user: null, ready: false, setUser: (user) => set({ user, ready: true }) }));
 
 const STAFF = ['/', '/reportes', '/explorador', '/seguimientos', '/recomendaciones', '/drivers', '/etl', '/configuracion', '/sql', '/evidencia', '/ajustes'];
-/** Páginas permitidas por rol (la API también lo impone). ADMIN es el modo docente: sin datos individuales. */
+/** Páginas permitidas por rol (la API también lo impone). */
 export const ACCESS: Record<Rol, string[]> = {
   BIENESTAR: STAFF,
-  ADMIN: STAFF.filter((p) => p !== '/seguimientos'),
   ESTUDIANTE: ['/mi', '/mi/encuesta', '/mi/registro', '/mi/recomendaciones', '/mi/seguimiento', '/ajustes'],
 };
 export const homeOf = (r: Rol) => (r === 'ESTUDIANTE' ? '/mi' : '/');

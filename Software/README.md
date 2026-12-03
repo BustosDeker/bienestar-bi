@@ -1,5 +1,7 @@
 # Bienestar BI · G3 (Unidad 3, Inteligencia de Negocios)
 
+**Evaluación del Bienestar Subjetivo en Estudiantes Universitarios y de su Mejora con Interacción Social Significativa y Actividad Física: Solución de Inteligencia de Negocios con Recomendaciones de Inteligencia Artificial, 2026**
+
 ## Instalación local
 
 Requisitos: Docker Desktop, Node.js 20 o superior (Python 3 solo para regenerar los datos).
@@ -36,7 +38,6 @@ El ingreso pide **correo y perfil**, sin contraseña (`AUTH_DEMO=true`).
 |---|---|---|
 | Estudiante | `estudiante1001@demo.edu` (1001 a 1360) | Solo lo suyo: consentimiento, encuesta, registros, cierre semanal, resultados, recomendaciones y seguimiento |
 | Bienestar | `bienestar@demo.edu` | Resumen, reportes, explorador, seguimientos, recomendaciones, drivers, ETL, reglas, laboratorio SQL y evidencia |
-| Docente | `docente@demo.edu` | Como Bienestar, pero sin datos individuales ni cambios de reglas |
 
 Casos preparados: **1001** a **1012** tienen la medición 3 y la semana del 30-nov pendientes (1001 muestra una caída del SWLS y seguimientos); **1359** y **1360** son nuevos (ven el consentimiento).
 

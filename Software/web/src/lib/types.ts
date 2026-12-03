@@ -29,6 +29,7 @@ export interface Results {
   semanas: { semana: string; HorasSemana: number; DiasActividadFisica: number; ValoracionInteraccion: number; NroInteracciones: number; HorasSignificativas: number; MinutosActividad: number }[];
   indicadores: { codigo: string; nombre: string; valor: number | null; estado: Estado; variacion: number | null }[];
   resumen: { semanasConsideradas: number; HorasSignificativas: number | null; MinutosActividad: number | null };
+  picos: { ola: number; swls: number; semanas: number; horas: number | null; dias: number | null; valoracion: number | null }[];
   rachas: { actividad: number; interaccion: number };
   seguimientos: { id_seguimiento: number; estado: string; fecha_apertura: string; fecha_cierre: string | null; motivo: string }[];
   alerta: boolean;

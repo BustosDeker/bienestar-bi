@@ -26,7 +26,7 @@ export function parseReply(text: string): Recomendacion[] {
 
 export const bedrockProvider: RecommendationProvider = {
   name: 'bedrock',
-  async recommend(input: AiInput, cfg: AiCfg) {
+  async complete(system: string, user: string, cfg: AiCfg) {
     if (!cfg.modelo) throw new Error('Falta el ID del modelo de Bedrock');
     const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
     const client = new BedrockRuntimeClient({ region: cfg.baseUrl || 'us-east-1' });
@@ -37,11 +37,11 @@ export const bedrockProvider: RecommendationProvider = {
       try {
         const res = await client.send(new ConverseCommand({
           modelId: cfg.modelo,
-          system: [{ text: SYSTEM }],
-          messages: [{ role: 'user', content: [{ text: JSON.stringify(payload(input)) }] }],
-          inferenceConfig: { maxTokens: 700, temperature: 0.3 },
+          system: [{ text: system }],
+          messages: [{ role: 'user', content: [{ text: user }] }],
+          inferenceConfig: { maxTokens: 1500, temperature: 0.3 },
         }), { abortSignal: ac.signal });
-        return parseReply(res.output?.message?.content?.[0]?.text ?? '');
+        return res.output?.message?.content?.[0]?.text ?? '';
       } catch (e) {
         lastErr = e;
       } finally {
@@ -49,5 +49,8 @@ export const bedrockProvider: RecommendationProvider = {
       }
     }
     throw lastErr;
+  },
+  async recommend(input: AiInput, cfg: AiCfg): Promise<Recomendacion[]> {
+    return parseReply(await this.complete!(SYSTEM, JSON.stringify(payload(input)), cfg));
   },
 };

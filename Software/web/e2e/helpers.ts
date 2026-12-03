@@ -1,7 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
 export const BIENESTAR = ['bienestar@demo.edu', 'BIENESTAR'] as const;
-export const DOCENTE = ['docente@demo.edu', 'ADMIN'] as const;
 export const student = (cod: number) => [`estudiante${cod}@demo.edu`, 'ESTUDIANTE'] as const;
 
 /** Estado local: español y tema indicado. Debe llamarse antes de la primera navegación. */

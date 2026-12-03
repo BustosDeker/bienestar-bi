@@ -9,6 +9,8 @@ Requiere haber ejecutado 01_oltp.sql (catálogos e ids base).
   * 3 olas con 25 respuestas por encuesta; SWLS ~23 con leve alza, balance ~+3, florecimiento ~41
   * 15 semanas (17-ago a 29-nov) de interacciones, actividades y cierres; algunas semanas vacías
   * correlación positiva moderada entre horas significativas, actividad y bienestar
+  * EFECTO SIMULADO de la solución: quien aplica al menos una recomendación entre dos mediciones gana EFECTO_REC (2,6) puntos de SWLS
+    en la siguiente. Es un supuesto del generador para poder demostrar la medición, no un hallazgo; el informe lo declara como dato simulado.
   * 1001-1012: ola 3 y semana del 30-nov pendientes. 1359 y 1360: nuevos, sin consentimiento ni datos
 """
 import math
@@ -30,6 +32,7 @@ N_EST, N_F = 360, 190
 DEMO = set(range(1001, 1013))
 NUEVOS = {1359, 1360}
 SWLS_ESCUELA = {1: 22.4, 2: 23.0, 3: 20.4, 4: 24.4, 5: 25.7}
+EFECTO_REC = 2.6   # puntos de SWLS que gana, en la medición siguiente, quien aplicó al menos una recomendación entre dos mediciones
 
 
 def clip(x, lo, hi):
@@ -107,9 +110,8 @@ emit("ESTUDIANTE", ["cod_estudiante", "id_escuela", "id_rango", "sexo", "fecha_n
      [(s["cod"], s["esc"], s["rango"], s["sexo"], s["nac"]) for s in students])
 emit("MATRICULA", ["cod_estudiante", "id_periodo", "ciclo"], [(s["cod"], 1, s["ciclo"]) for s in students])
 
-# --- Usuarios (USUARIO.rol: ESTUDIANTE, BIENESTAR, ADMIN) -------------------
-users = [(None, "bienestar@demo.edu", "BIENESTAR"), (None, "acompanamiento@demo.edu", "BIENESTAR"),
-         (None, "docente@demo.edu", "ADMIN")]
+# --- Usuarios (USUARIO.rol: ESTUDIANTE, BIENESTAR) -------------------
+users = [(None, "bienestar@demo.edu", "BIENESTAR"), (None, "acompanamiento@demo.edu", "BIENESTAR")]
 users += [(s["cod"], "estudiante%d@demo.edu" % s["cod"], "ESTUDIANTE") for s in students]
 emit("USUARIO", ["cod_estudiante", "correo", "rol"], users)
 
@@ -122,6 +124,32 @@ for s in students:
     cons.append((s["cod"], "1.0", ok, "2026-08-17 08:%02d:00" % rng.randint(0, 59)))
 emit("CONSENTIMIENTO", ["cod_estudiante", "version", "acepta_seguimiento", "fecha_aceptacion"], cons)
 
+# --- Recomendaciones (las de APOYO se crean en 02_seed_acompanamiento.sql a partir de los seguimientos) ----
+TEXTOS = {
+    "INTERACCION": "Agenda esta semana un encuentro con una persona cercana o únete a una actividad grupal de tu escuela.",
+    "ACTIVIDAD": "Prueba una caminata de al menos 10 minutos en dos o tres días de la semana.",
+    "AUTOCUIDADO": "Reserva pausas breves para respirar o estirarte entre tus actividades de estudio.",
+}
+APLICA = {1: (0.37, 0.12, 0.23), 2: (0.43, 0.11, 0.21), 3: (0.54, 0.09, 0.16)}  # aplicada, descartada, vista
+FECHAS_REC = {1: (date(2026, 8, 31), 5), 2: (date(2026, 10, 19), 5), 3: (date(2026, 12, 2), 4)}
+recs = []
+for s in students:
+    if s["cod"] in NUEVOS:
+        continue
+    for ola in (1, 2, 3):
+        for _ in range(rng.choices([0, 1, 2], [0.35, 0.5, 0.15])[0]):
+            cat = rng.choices(list(TEXTOS), [0.42, 0.35, 0.23])[0]
+            ap, des, vis = APLICA[ola]
+            x = rng.random()
+            estado = "APLICADA" if x < ap else "DESCARTADA" if x < ap + des else "VISTA" if x < ap + des + vis else "NUEVA"
+            ini, span = FECHAS_REC[ola]
+            origen = "IA" if rng.random() < 0.45 else "REGLA"
+            recs.append((s["cod"], ini + timedelta(days=rng.randint(0, span)), cat, TEXTOS[cat], origen, estado))
+REC_APLICADAS = {}   # cod -> fechas en que aplicó una recomendación
+for r in recs:
+    if r[5] == 'APLICADA':
+        REC_APLICADAS.setdefault(r[0], []).append(r[1])
+
 # --- Encuestas: 25 respuestas (SWLS 1-5, SPANE 6-17, Florecimiento 18-25) ----
 SPANE_P = {1, 3, 5, 7, 10, 12}     # números de ítem de afecto positivo
 enc, resp, id_enc = [], [], 0
@@ -129,6 +157,7 @@ for s in students:
     if s["cod"] in NUEVOS:
         continue
     base = SWLS_ESCUELA[s["esc"]] + 2.7 * s["z"] + 0.5 * s["soc"] + 0.4 * s["act"]
+    previa = None                                          # fecha de la encuesta anterior de este estudiante
     for ola in (1, 2, 3):
         if ola == 3 and s["cod"] in DEMO:
             continue
@@ -136,8 +165,12 @@ for s in students:
             continue                                      # no respondió la ola
         id_enc += 1
         ini, fin = OLAS[ola]
-        enc.append((id_enc, s["cod"], ola, ini + timedelta(days=rng.randint(0, (fin - ini).days))))
-        swls = clip(base + (-0.45, 0.0, 0.45)[ola - 1] + rng.gauss(0, 1.9), 5, 35)
+        fecha_enc = ini + timedelta(days=rng.randint(0, (fin - ini).days))
+        enc.append((id_enc, s["cod"], ola, fecha_enc))
+        # efecto simulado: aplicar recomendaciones entre la encuesta anterior y esta mejora el SWLS (misma regla que "Aplicó" en el ETL)
+        aplico = previa is not None and any(previa < f <= fecha_enc for f in REC_APLICADAS.get(s["cod"], []))
+        swls = clip(base + (-0.45, 0.0, 0.45)[ola - 1] + (EFECTO_REC if aplico else 0.0) + rng.gauss(0, 1.9), 5, 35)
+        previa = fecha_enc
         if s["cod"] == 1001:
             swls = (22, 17)[ola - 1]                      # caída entre mediciones: caso de demostración
         zz = clip((swls - 23) / 5 + rng.gauss(0, 0.5), -2.5, 2.5)
@@ -201,27 +234,6 @@ lines += ["INSERT INTO REGISTRO_INTERACCION (cod_estudiante, id_tipo_inter, fech
 emit("REGISTRO_ACTIVIDAD", ["cod_estudiante", "id_actividad", "fecha", "duracion_min"], acts)
 emit("REGISTRO_SEMANAL", ["cod_estudiante", "semana_inicio", "fecha_cierre"], cierres)
 
-# --- Recomendaciones (las de APOYO se crean en 02_seed_acompanamiento.sql a partir de los seguimientos) ----
-TEXTOS = {
-    "INTERACCION": "Agenda esta semana un encuentro con una persona cercana o únete a una actividad grupal de tu escuela.",
-    "ACTIVIDAD": "Prueba una caminata de al menos 10 minutos en dos o tres días de la semana.",
-    "AUTOCUIDADO": "Reserva pausas breves para respirar o estirarte entre tus actividades de estudio.",
-}
-APLICA = {1: (0.37, 0.12, 0.23), 2: (0.43, 0.11, 0.21), 3: (0.54, 0.09, 0.16)}  # aplicada, descartada, vista
-FECHAS_REC = {1: (date(2026, 8, 31), 5), 2: (date(2026, 10, 19), 5), 3: (date(2026, 12, 2), 4)}
-recs = []
-for s in students:
-    if s["cod"] in NUEVOS:
-        continue
-    for ola in (1, 2, 3):
-        for _ in range(rng.choices([0, 1, 2], [0.35, 0.5, 0.15])[0]):
-            cat = rng.choices(list(TEXTOS), [0.42, 0.35, 0.23])[0]
-            ap, des, vis = APLICA[ola]
-            x = rng.random()
-            estado = "APLICADA" if x < ap else "DESCARTADA" if x < ap + des else "VISTA" if x < ap + des + vis else "NUEVA"
-            ini, span = FECHAS_REC[ola]
-            origen = "IA" if rng.random() < 0.45 else "REGLA"
-            recs.append((s["cod"], ini + timedelta(days=rng.randint(0, span)), cat, TEXTOS[cat], origen, estado))
 emit("RECOMENDACION", ["cod_estudiante", "fecha", "categoria", "texto", "origen", "estado"], recs)
 
 lines.append("PRINT 'Seed OLTP: %d estudiantes, %d encuestas, %d respuestas, %d interacciones, %d actividades, %d semanas';"

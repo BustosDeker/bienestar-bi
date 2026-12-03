@@ -1,4 +1,4 @@
-/** Laboratorio SQL (modo docente): un solo SELECT sobre objetos permitidos del mart, con límite de filas y tiempo.
+/** Laboratorio SQL (perfil Bienestar): un solo SELECT sobre objetos permitidos del mart, con límite de filas y tiempo.
  *  La barrera real son los permisos del usuario bienestar_sqllab; esta validación da mensajes claros y corta antes. */
 import { z } from 'zod';
 import { labPool } from './db.js';

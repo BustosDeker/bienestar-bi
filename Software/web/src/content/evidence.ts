@@ -27,6 +27,13 @@ export const ANTECEDENTS: string[][] = [
     "Actividad física (IPAQ adaptado), felicidad (SWLS)",
     "ρ = .207 y ρ = .201 (p < .01), magnitud baja",
     "Actividad física como variable accionable"
+  ],
+  [
+    "Alarcón-Jouanet et al. (2024)",
+    "Transversal en línea; ecuaciones estructurales y análisis multigrupo; N = 525 universitarios (Chile)",
+    "Apoyo social percibido (familia, amistades, otras personas), salud autopercibida, satisfacción vital",
+    "El apoyo de la familia se asocia con la satisfacción vital, directo y mediado por la salud autopercibida; el de amistades y otras personas varía según el grupo",
+    "Interacción social como factor de satisfacción vital en universitarios; tipo de vínculo"
   ]
 ];
 export const FRAMEWORK: string[][] = [
@@ -82,6 +89,13 @@ export const TRACE: string[][] = [
     "KPI-06"
   ],
   [
+    "Alarcón-Jouanet et al. (2024)",
+    "El apoyo social se asocia con la satisfacción vital en universitarios; el tipo de vínculo importa",
+    "Interacción social (tipo de vínculo)",
+    "OE2",
+    "KPI-06, KPI-09"
+  ],
+  [
     "Cárdenas Carbajal et al. (2026)",
     "Actividad física asociada a mayor felicidad en universitarios de la UNT",
     "Actividad física; programa académico; intensidad",
@@ -93,7 +107,7 @@ export const TRACE: string[][] = [
     "Importancia de las relaciones de calidad",
     "Interacción social significativa; valoración de las interacciones",
     "OE2",
-    "KPI-06"
+    "KPI-06, KPI-09"
   ],
   [
     "Conjunto de fuentes",
@@ -258,6 +272,7 @@ export const LIMITS: string[] = [
   "El índice de aplicación de recomendaciones mide el uso que declara el estudiante, no el efecto en su bienestar; la comparación con quienes no las aplican es descriptiva."
 ];
 export const REFERENCES: string[] = [
+  "Alarcón-Jouanet, T., Orellana, L., Schnettler, B., Riquelme-Segura, L., Sepúlveda, J., y Reutter, K. (2024). Relaciones entre apoyo social, salud autopercibida y satisfacción vital: Una comparación entre estudiantes universitarios heterosexuales y LGB+ en Chile. Suma Psicológica, 31(2), 1–10. https://doi.org/10.14349/sumapsi.2024.v31.n2.1",
   "Cárdenas Carbajal, M. N., Alanya Pereyra, V. E., y Hoyos Pérez, D. Y. (2026). Actividad física y felicidad: Un estudio correlacional en estudiantes universitarios de la Universidad Nacional de Trujillo. EVSOS, 4(3), 84–105. https://doi.org/10.57175/evsos.v4i3.303",
   "Caycho-Rodríguez, T., Sánchez-Villena, A. R., Torales, J., Baños-Chaparro, J., Carranza Esteban, R., Reyes-Bossio, M., y Ventriglio, A. (2026). Soledad y satisfacción con la vida en adultos mayores del Perú: Efectos de mediación de la depresión. Revista del Nacional (Itauguá), 18, Artículo e1800108. https://doi.org/10.18004/rdn2026.e1800108",
   "Diener, E., Emmons, R. A., Larsen, R. J., y Griffin, S. (1985). The Satisfaction With Life Scale. Journal of Personality Assessment, 49(1), 71–75. https://doi.org/10.1207/s15327752jpa4901_13",

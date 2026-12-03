@@ -30,7 +30,6 @@ if (!sa) console.warn('Integración omitida: no hay BD de prueba en el puerto', 
 describe.skipIf(!sa)('API con base de datos', () => {
   beforeAll(async () => {
     await login('b', 'bienestar@demo.edu', 'BIENESTAR');
-    await login('d', 'docente@demo.edu', 'ADMIN');
     for (const c of [1001, 1002, 1359, 1360]) await login(`e${c}`, `estudiante${c}@demo.edu`, 'ESTUDIANTE');
   });
 
@@ -42,7 +41,6 @@ describe.skipIf(!sa)('API con base de datos', () => {
     it('cada perfil entra solo a lo suyo', async () => {
       for (const p of ['/api/kpis', '/api/reports/1', '/api/seguimientos', '/api/drivers']) expect((await send('e1001', 'GET', p)).status).toBe(403);
       expect((await send('b', 'GET', '/api/mis-resultados')).status).toBe(403);
-      expect((await send('d', 'GET', '/api/seguimientos')).status).toBe(403);
     });
     it('el código sale de la sesión: un cod_estudiante enviado se ignora', async () => {
       const mine = await send('e1001', 'GET', '/api/mis-resultados?cod_estudiante=1002');
@@ -190,6 +188,7 @@ describe.skipIf(!sa)('API con base de datos', () => {
       expect([last(r3, 0, 'total'), totals(r5)[0].cells.total.v, totals(r5)[1].cells.total.v]).toEqual([k['KPI-06'], k['KPI-06'], k['KPI-07']]);
       const val = (await send('b', 'POST', '/api/explore', { measure: 'ValoracionInteraccion', denominator: 'NroInteracciones', filters: Object.fromEntries(new URLSearchParams(qs)) })).body.rows[0].valor;
       expect(last(r3, 1, 'total')).toBe(val);
+      expect(k['KPI-09']).toBe(val);   // KPI-09 (calidad de las interacciones) = valoración media del Reporte 3
       expect(last(r4, 0, 'total')).toBe(last(r4, 1, 'total'));
       const suf = r7.blocks[0].rows.find((x: any) => x.type === 'subtotal').cells['3'].v;
       expect(Math.round((suf / last(r7, 0, '3')) * 100) / 100).toBe(k['KPI-04']);
@@ -220,7 +219,7 @@ describe.skipIf(!sa)('API con base de datos', () => {
     });
     it('el laboratorio no expone códigos de estudiante ni el OLTP', async () => {
       for (const s of ['SELECT cod_estudiante FROM DimEstudiante', 'SELECT * FROM DimEstudiante', 'SELECT * FROM BienestarOLTP.dbo.USUARIO']) {
-        expect((await send('d', 'POST', '/api/sql', { sql: s })).status).toBe(422);
+        expect((await send('b', 'POST', '/api/sql', { sql: s })).status).toBe(422);
       }
     });
     it('el explorador coincide con los KPI y rechaza cruces inválidos', async () => {
@@ -242,6 +241,23 @@ describe.skipIf(!sa)('API con base de datos', () => {
       expect(d.matrix).toHaveLength(5);
       expect(d.vinculos).toHaveLength(4);
       expect(d.actividades).toHaveLength(5);
+    });
+    it('drivers: el SWLS promedio por semáforo de cada hábito sale de los tramos de su KPI y respeta k', async () => {
+      const d = (await send('b', 'GET', '/api/drivers')).body;
+      expect(d.habitos.map((h: any) => h.kpi)).toEqual(['KPI-06', 'KPI-07', 'KPI-09']);
+      for (const h of d.habitos) {
+        expect(h.rho).toBeGreaterThanOrEqual(-1); expect(h.rho).toBeLessThanOrEqual(1);
+        expect(h.tramos.length).toBeGreaterThan(0);
+        for (const t of h.tramos) { expect(['Malo', 'Regular', 'Bueno']).toContain(t.tramo); expect(t.n).toBeGreaterThanOrEqual(5); expect(t.swls).toBeGreaterThanOrEqual(5); expect(t.swls).toBeLessThanOrEqual(35); }
+      }
+      expect(d.sql).toHaveLength(4);
+      expect((await send('b', 'GET', '/api/drivers?escuela=Ing.%20Civil')).body.habitos.every((h: any) => h.tramos.every((t: any) => t.n >= 5))).toBe(true);
+    });
+    it('mis resultados: cada medición trae los hábitos de las 4 semanas previas y KPI-09 con semáforo', async () => {
+      const r = (await send('e1001', 'GET', '/api/mis-resultados')).body;
+      expect(r.picos).toHaveLength(r.encuestas.length);
+      expect(r.picos.map((p: any) => p.swls)).toEqual(r.encuestas.map((e: any) => e.PuntajeSWLS));
+      expect(r.indicadores.find((i: any) => i.codigo === 'KPI-09')).toMatchObject({ nombre: 'Calidad de las interacciones' });
     });
     it('calidad de datos: reglas estructurales sin fallas', async () => {
       const q = (await send('b', 'GET', '/api/dq')).body;
@@ -269,15 +285,13 @@ describe.skipIf(!sa)('API con base de datos', () => {
 describe.skipIf(!sa)('asistente de IA configurable desde la aplicación', () => {
   beforeAll(async () => {
     await login('b', 'bienestar@demo.edu', 'BIENESTAR');
-    await login('d', 'docente@demo.edu', 'ADMIN');
     await login('e1001', 'estudiante1001@demo.edu', 'ESTUDIANTE');
   });
   const restore = () => send('b', 'PUT', '/api/config/ia', { proveedor: 'rules' });
 
-  it('solo Bienestar la cambia; el docente la ve y el estudiante no', async () => {
+  it('solo Bienestar la ve y la cambia; el estudiante no', async () => {
     expect((await send('e1001', 'GET', '/api/config/ia')).status).toBe(403);
-    expect((await send('d', 'GET', '/api/config/ia')).status).toBe(200);
-    expect((await send('d', 'PUT', '/api/config/ia', { proveedor: 'rules' })).status).toBe(403);
+    expect((await send('e1001', 'PUT', '/api/config/ia', { proveedor: 'rules' })).status).toBe(403);
     expect((await send('b', 'PUT', '/api/config/ia', { proveedor: 'inexistente' })).status).toBe(400);
     expect((await send('b', 'PUT', '/api/config/ia', { proveedor: 'custom', modelo: 'm', baseUrl: 'ftp://x' })).status).toBe(422);
   });
@@ -303,9 +317,60 @@ describe.skipIf(!sa)('asistente de IA configurable desde la aplicación', () => 
     expect(t.status).toBe(200);
     expect(t.body.ok).toBe(false);
     expect(JSON.stringify(t.body)).not.toContain('NOSEFILTRA');
-    expect((await send('d', 'POST', '/api/config/ia/probar', { proveedor: 'rules' })).status).toBe(403);
+    expect((await send('e1001', 'POST', '/api/config/ia/probar', { proveedor: 'rules' })).status).toBe(403);
     expect((await send('e1001', 'GET', '/api/meta')).body.ia).toBe('rules');
   });
+});
+
+describe.skipIf(!sa)('interpretación del diagnóstico con IA', () => {
+  beforeAll(async () => {
+    await login('b', 'bienestar@demo.edu', 'BIENESTAR');
+    await login('e1001', 'estudiante1001@demo.edu', 'ESTUDIANTE');
+    await login('e1360', 'estudiante1360@demo.edu', 'ESTUDIANTE');
+  });
+
+  it('el estudiante recibe su interpretación (requiere consentimiento) y solo él puede pedirla', async () => {
+    const r = await send('e1001', 'POST', '/api/ai/interpretar');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ origen: 'REGLA', provider: 'rules', fallback: false });
+    expect(['BAJO', 'MEDIO', 'ALTO']).toContain(r.body.nivel);
+    expect(r.body.hallazgos.length).toBeGreaterThan(0);
+    expect(r.body.aviso).toMatch(/diagnóstico/);
+    expect((await send('b', 'POST', '/api/ai/interpretar')).status).toBe(403);
+  });
+
+  it('la demostración muestra que quienes aplican las recomendaciones mejoran más (efecto simulado en los datos)', async () => {
+    const r8 = (await send('b', 'GET', '/api/reports/8')).body;
+    const b = r8.blocks[1];
+    const last = b.columns.at(-1).key;   // la última columna es el total de las mediciones
+    const total = (label: string): number => b.rows.find((x: any) => x.type === 'data' && x.label === label).cells[last].v;
+    const aplico = total('Aplicó'), no = total('No aplicó');
+    expect(aplico).toBeGreaterThan(0.2);
+    expect(aplico - no).toBeGreaterThan(0.15);
+    // y coincide con una consulta independiente sobre el mart
+    const [d] = await db(`USE Mart_Bienestar;
+      SELECT neto = CAST(SUM(b.CambioSWLS) * 1.0 / SUM(b.NroConVariacion) AS DECIMAL(9,2))
+      FROM Hecho_Bienestar b JOIN DimTrayectoria t ON t.KeyTrayectoria = b.KeyTrayectoria WHERE t.UsoRecomendaciones = N'Aplicó'`);
+    expect(aplico).toBeCloseTo(Number(d.neto), 2);
+  });
+
+  it('Bienestar interpreta KPI y reportes (también el bloque B del Reporte 8); el estudiante no', async () => {
+    {
+      const k = await send('b', 'POST', '/api/ai/interpretar/agregado', { tipo: 'kpis' });
+      expect(k.status).toBe(200);
+      expect(k.body).toMatchObject({ origen: 'REGLA' });
+      expect(k.body.resumen).toMatch(/indicadores/);
+    }
+    for (const n of [1, 3, 8]) expect((await send('b', 'POST', '/api/ai/interpretar/agregado', { tipo: 'reporte', n })).status).toBe(200);
+    const r8 = await send('b', 'POST', '/api/ai/interpretar/agregado', { tipo: 'reporte', n: 8, bloque: 1 });
+    expect(r8.status).toBe(200);
+    expect(r8.body.resumen).toMatch(/cambio neto|datos visibles/);
+    expect(r8.body.atencion.join(' ')).toMatch(/asociación|^$/);
+    expect((await send('b', 'POST', '/api/ai/interpretar/agregado', { tipo: 'reporte', n: 99 })).status).toBe(400);
+    expect((await send('b', 'POST', '/api/ai/interpretar/agregado', { tipo: 'otro' })).status).toBe(400);
+    expect((await send('e1001', 'POST', '/api/ai/interpretar/agregado', { tipo: 'kpis' })).status).toBe(403);
+  });
+
 });
 
 afterAll(async () => { await sa?.close(); });

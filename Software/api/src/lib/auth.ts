@@ -3,8 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from '../config.js';
 import { oltpPool, query } from './db.js';
 
-export type Rol = 'ESTUDIANTE' | 'BIENESTAR' | 'ADMIN';
-export const ROLES: Rol[] = ['ESTUDIANTE', 'BIENESTAR', 'ADMIN'];
+export type Rol = 'ESTUDIANTE' | 'BIENESTAR';
+export const ROLES: Rol[] = ['ESTUDIANTE', 'BIENESTAR'];
 export interface Session {
   uid: number;           // USUARIO.id_usuario
   sub: string;           // correo

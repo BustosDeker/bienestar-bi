@@ -45,6 +45,16 @@ JOIN DimTiempo t ON t.KeyTiempo = h.KeyTiempo
 JOIN DimProgramaAcademico p ON p.KeyPrograma = h.KeyPrograma
 GROUP BY t.PeriodoAcademico, t.Mes, p.Facultad, p.Escuela;
 GO
+-- KPI-09: calidad de las interacciones = valoración media (1 a 5) = ΣValoracionInteraccion ÷ ΣNroInteracciones
+CREATE OR ALTER VIEW vw_KPI_Relaciones AS
+SELECT t.PeriodoAcademico, t.Mes, p.Facultad, p.Escuela,
+  KPI09 = CAST(SUM(h.ValoracionInteraccion) * 1.0 / NULLIF(SUM(h.NroInteracciones), 0) AS DECIMAL(9,2)),
+  Interacciones = SUM(h.NroInteracciones)
+FROM Hecho_Interaccion h
+JOIN DimTiempo t ON t.KeyTiempo = h.KeyTiempo
+JOIN DimProgramaAcademico p ON p.KeyPrograma = h.KeyPrograma
+GROUP BY t.PeriodoAcademico, t.Mes, p.Facultad, p.Escuela;
+GO
 -- Calendario del mart con la medición que le corresponde a cada fecha (vista añadida; no cambia tablas)
 --   MedicionHabitos: la ola con la que termina el tramo (hábitos previos a la encuesta)
 --   MedicionAcompanamiento: la ola desde la que se cuenta (seguimientos y recomendaciones posteriores a la encuesta)

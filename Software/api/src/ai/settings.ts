@@ -11,7 +11,7 @@ export interface Preset { id: string; nombre: string; tipo: AiTipo; modelo: stri
 export const PRESETS: Preset[] = [
   { id: 'rules', nombre: 'Solo reglas (sin IA)', tipo: 'rules', modelo: '', baseUrl: '', gratis: true, clave: false, nota: 'Reglas del sistema; no sale ningún dato.' },
   { id: 'gemini', nombre: 'Google Gemini', tipo: 'gemini', modelo: 'gemini-2.5-flash', baseUrl: '', gratis: true, clave: true, nota: 'Capa gratuita con límites. Clave en aistudio.google.com/apikey' },
-  { id: 'groq', nombre: 'Groq', tipo: 'openai', modelo: 'llama-3.3-70b-versatile', baseUrl: 'https://api.groq.com/openai/v1', gratis: true, clave: true, nota: 'Capa gratuita con límites. Clave en console.groq.com/keys' },
+  { id: 'groq', nombre: 'Groq', tipo: 'openai', modelo: 'openai/gpt-oss-120b', baseUrl: 'https://api.groq.com/openai/v1', gratis: true, clave: true, nota: 'Capa gratuita con límites. Clave en console.groq.com/keys' },
   { id: 'openrouter', nombre: 'OpenRouter', tipo: 'openai', modelo: 'meta-llama/llama-3.3-70b-instruct:free', baseUrl: 'https://openrouter.ai/api/v1', gratis: true, clave: true, nota: 'Modelos gratuitos (sufijo :free) y de pago con una sola clave.' },
   { id: 'ollama', nombre: 'Ollama (local)', tipo: 'openai', modelo: 'llama3.1', baseUrl: 'http://localhost:11434/v1', gratis: true, clave: false, nota: 'Corre en tu equipo; no requiere clave ni envía datos fuera.' },
   { id: 'openai', nombre: 'OpenAI', tipo: 'openai', modelo: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1', gratis: false, clave: true, nota: 'De pago por uso.' },

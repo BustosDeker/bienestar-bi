@@ -2,6 +2,7 @@
 import sql from 'mssql';
 import { z } from 'zod';
 import { recommend } from '../ai/index.js';
+import { interpretStudent } from '../ai/interpret.js';
 import { triggered } from '../ai/rules.js';
 import type { AiInput, Lang, Recomendacion } from '../ai/types.js';
 import { hoy } from '../config.js';
@@ -227,13 +228,20 @@ export async function myResults(cod: number) {
     ind('KPI-02', last?.BalanceAfectivo ?? null, diff('BalanceAfectivo')),
     ind('KPI-03', last?.PuntajeFlorecimiento ?? null, diff('PuntajeFlorecimiento')),
     ind('KPI-06', per((s) => s.HorasSemana)),
-    // la valoración promedio no es un KPI: no tiene semáforo, solo una regla de recomendación (REC_VALORACION)
-    { codigo: 'VALORACION', nombre: 'Valoración de las interacciones', valor: nInt ? round2(sum((s) => s.ValoracionInteraccion) / nInt) : null, estado: null as Estado | null, variacion: null as number | null },
+    ind('KPI-09', nInt ? round2(sum((s) => s.ValoracionInteraccion) / nInt) : null),   // calidad de las interacciones (valoración media 1 a 5)
     ind('KPI-07', per((s) => s.DiasActividadFisica)),
   ];
+  // Qué había detrás de cada medición: promedio de hábitos de las 4 semanas que la preceden (descriptivo, no causal)
+  const picos = encuestas.map((e) => {
+    const w = semanas.filter((s) => s.semana <= e.fecha_aplicacion && s.semana > addDays(e.fecha_aplicacion, -28));
+    const m = (f: (s: (typeof semanas)[number]) => number) => (w.length ? round2(w.reduce((a, s) => a + f(s), 0) / w.length) : null);
+    const n = w.reduce((a, s) => a + s.NroInteracciones, 0);
+    return { ola: e.ola as number, swls: e.PuntajeSWLS as number, semanas: w.length, horas: m((s) => s.HorasSemana), dias: m((s) => s.DiasActividadFisica),
+      valoracion: n ? round2(w.reduce((a, s) => a + s.ValoracionInteraccion, 0) / n) : null };
+  });
   const racha = (ok: (s: (typeof semanas)[number]) => boolean) => { let n = 0; for (let i = semanas.length - 1; i >= 0 && ok(semanas[i]!); i--) n++; return n; };
   return {
-    encuestas, semanas, indicadores,
+    encuestas, semanas, indicadores, picos,
     resumen: { semanasConsideradas: recent.length, HorasSignificativas: per((s) => s.HorasSignificativas), MinutosActividad: per((s) => s.MinutosActividad) },
     rachas: { actividad: racha((s) => s.DiasActividadFisica >= rule.REC_DIAS!), interaccion: racha((s) => s.HorasSemana >= rule.REC_HORAS!) },
     seguimientos: follow.map((f) => ({ ...f, fecha_apertura: iso(f.fecha_apertura), fecha_cierre: iso(f.fecha_cierre) })),
@@ -277,6 +285,12 @@ export async function aiRecommend(cod: number, lang: Lang) {
   const out = await recommend(await aiInput(cod, lang));
   const guardadas = await insertRecs(cod, out.recomendaciones, out.origen, 'texto');
   return { ...out, guardadas };
+}
+
+/** Interpretación del diagnóstico del propio estudiante (requiere consentimiento; solo el estado de sus indicadores llega a la IA). */
+export async function interpretMe(cod: number, lang: Lang) {
+  await requireConsent(cod);
+  return interpretStudent(await aiInput(cod, lang));
 }
 
 export async function myRecommendations(cod: number) {

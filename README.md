@@ -1,6 +1,8 @@
 # Bienestar BI
 
-Aplicación web y móvil (PWA) de **Inteligencia de Negocios** para el seguimiento del **bienestar subjetivo de estudiantes universitarios**, construida según el informe `Informe_BI_Bienestar_Subjetivo_Final`: tres instrumentos (SWLS, SPANE y Florecimiento), 8 KPI con semáforo, 8 reportes de gestión, dos perfiles (Bienestar y Estudiante), seguimiento con consentimiento y recomendaciones con IA no predictiva.
+**Evaluación del Bienestar Subjetivo en Estudiantes Universitarios y de su Mejora con Interacción Social Significativa y Actividad Física: Solución de Inteligencia de Negocios con Recomendaciones de Inteligencia Artificial, 2026**
+
+Aplicación web y móvil (PWA) de **Inteligencia de Negocios** para el seguimiento del **bienestar subjetivo de estudiantes universitarios**, construida según el informe `Informe_BI_Bienestar_Subjetivo_Final`: tres instrumentos (SWLS, SPANE y Florecimiento), 9 KPI con semáforo, 8 reportes de gestión, dos perfiles (Bienestar y Estudiante), seguimiento con consentimiento y recomendaciones con IA no predictiva.
 
 Proyecto del curso de Inteligencia de Negocios (Unidad 3, tema G3: *La Ciencia de la Felicidad y el Bienestar Subjetivo*). Plataforma asignada: AWS. Sin Power BI, Qlik ni Tableau: los visualizadores son componentes propios (React + Apache ECharts).
 

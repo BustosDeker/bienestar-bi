@@ -19,6 +19,9 @@ No se cambió ningún nombre de tabla, columna ni medida.
 
 | Tema | Decisión |
 |---|---|
+| Qué es un KPI | Cociente de dos medidas fáciles de calcular e interpretar (Σmedida ÷ Σconteo, con denominador de conteo). KPI-09 (calidad de las interacciones, valoración media 1 a 5) complementa a KPI-06 (horas): cantidad y calidad del vínculo. |
+| Marcador de salud física | Los días semanales de actividad física (KPI-07). No se mide ninguna variable clínica. |
+| Hábitos frente al bienestar | Drivers agrupa a los estudiantes por el semáforo de cada hábito y compara su SWLS promedio; la correlación de Spearman acompaña la lectura. Es descriptivo, no causal. |
 | Alcance por defecto | KPI de la encuesta (01–04 y 08): última medición, como los reportes 1 y 6. KPI de hábitos y acompañamiento (05–07, 09, 10): todo el periodo. El filtro de medición se aplica a todos. |
 | Medición de un hábito | La ola con la que termina el tramo (lo vivido antes de responder). |
 | Medición de un seguimiento o recomendación | La última ola iniciada en su fecha. |
@@ -35,7 +38,6 @@ No se cambió ningún nombre de tabla, columna ni medida.
 | Tema | Decisión |
 |---|---|
 | Acceso | Correo de `USUARIO` + selector de perfil, sin contraseña (el modelo de 25 tablas no guarda contraseñas). Sustituye el inicio de sesión con contraseña de la versión anterior. |
-| Docente | Rol `ADMIN`: solo agregados, ETL y laboratorio; sin seguimientos individuales ni cambios de reglas. |
 | Funciones que vuelven | «Ver consulta SQL», Laboratorio SQL y Evidencia se habían quitado a pedido; la especificación nueva los exige. |
 | Funciones retiradas | Coach de IA como página aparte (ahora recomendaciones del estudiante), modo demostración sin API, densidad y selector de k en Ajustes, filtros de sexo y edad en la barra (disponibles como segmentadores en el Explorador). |
 | Interfaz | Componentes propios sobre Radix y Tailwind (estilo shadcn/ui, sin su generador). Minigráficos en SVG. |

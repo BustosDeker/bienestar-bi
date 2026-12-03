@@ -71,7 +71,8 @@
       "KPI-05": "Net change index",
       "KPI-06": "Weekly meaningful interaction hours",
       "KPI-07": "Weekly physical activity days",
-      "KPI-08": "Alert index"
+      "KPI-08": "Alert index",
+      "KPI-09": "Quality of interactions"
     },
     "unit": {
       "KPI-01": "from 5 to 35",
@@ -81,7 +82,8 @@
       "KPI-05": "index −1 to +1",
       "KPI-06": "hours per week",
       "KPI-07": "days per week",
-      "KPI-08": "index 0 to 1"
+      "KPI-08": "index 0 to 1",
+      "KPI-09": "rating from 1 to 5"
     },
     "goal": "good",
     "noPrev": "No previous wave",
@@ -157,15 +159,14 @@
   },
   "login": {
     "title": "Sign in",
-    "subtitle": "University subjective wellbeing follow-up",
+    "subtitle": "Assess and improve your university subjective wellbeing",
     "roleLabel": "Profile",
     "email": "Institutional email",
     "submit": "Sign in",
     "demo": "Password-free demo sign-in with synthetic data. Not for production.",
     "role": {
       "ESTUDIANTE": "Student",
-      "BIENESTAR": "Wellbeing",
-      "ADMIN": "Teacher"
+      "BIENESTAR": "Wellbeing"
     }
   },
   "settings": {
@@ -319,9 +320,35 @@
     "note": "The uptake index measures self-reported use, not the effect on wellbeing. To see whether those who apply improve more, see Report 8 block B (a descriptive, non-causal association). Data comes from the mart: run the ETL to see the latest changes.",
     "index": "Uptake index (self-reported)",
     "toReport": "See the analysis in Report 8",
+    "helps": "Do recommendations help?",
+    "useOf": "Net SWLS change (KPI-05) by use",
+    "helpsHint": "Compares the wellbeing change of students who applied recommendations with those who did not (Report 8, block B).",
+    "helpsNote": "A descriptive association, not proof of causality: those who apply may already be improving. “k” = suppressed by anonymity.",
     "byCategory": "By category",
     "bySource": "By source",
     "byState": "By status"
+  },
+  "interp": {
+    "run": "Interpret with AI",
+    "again": "Interpret again",
+    "running": "Interpreting…",
+    "byAi": "Written with AI ({{name}})",
+    "byRules": "Reading by system rules",
+    "fallback": "AI did not respond; rules were used.",
+    "level": "Guidance attention level",
+    "levels": {
+      "BAJO": "low",
+      "MEDIO": "medium",
+      "ALTO": "high"
+    },
+    "reasons": "Why",
+    "attention": "Points of attention",
+    "studentTitle": "What do my results say?",
+    "studentHint": "AI explains your indicators in plain words. It only receives their status, never your identity.",
+    "overviewTitle": "AI reading of the summary",
+    "reportTitle": "AI reading of Report {{n}}",
+    "helpsTitle": "AI reading: do those who apply improve more?",
+    "adminHint": "Only aggregated k-anonymous data is sent; AI does not calculate, it only interprets what the screen shows."
   },
   "recValue": {
     "Interacción": "Interaction",
@@ -349,6 +376,13 @@
     "more": "SWLS (more)",
     "less": "SWLS (less)",
     "diff": "Difference",
+    "habitsTitle": "Does meeting each habit goal go with higher satisfaction?",
+    "habitsHint": "Mean SWLS of students by the traffic light of their habit (same goals as KPI-06, KPI-07 and KPI-09). ρ is the Spearman correlation with SWLS.",
+    "band": "Light",
+    "weak": "weak",
+    "moderate": "moderate",
+    "strong": "strong",
+    "marker": "Physical-health marker of the model: weekly days of physical activity (KPI-07), logged by the student each week. No clinical variable is measured.",
     "matrix": "Spearman correlation",
     "matrixHint": "One observation per student (n = {{n}})."
   },
@@ -374,7 +408,6 @@
     "subtitle": "Calibrate sufficiency, alerts and traffic lights.",
     "warning": "These changes alter lights, alerts and recommendations. After changing rules, run the ETL again to recompute the data mart.",
     "toEtl": "Go to ETL",
-    "readOnly": "Teacher mode: read only.",
     "rules": "Rules",
     "type": {
       "SUFICIENCIA": "Sufficiency",
@@ -405,6 +438,10 @@
       "keyOptional": "Optional for this provider.",
       "deleteKey": "Delete the stored key",
       "privacy": "Only indicator status is sent to the provider, never student identity.",
+      "models": "Show available models",
+      "listing": "Checking…",
+      "modelsFound": "{{n}} models available with your key. Tap one to use it, then save the assistant.",
+      "modelsFail": "Could not list models: {{error}}",
       "save": "Save assistant",
       "test": "Test connection",
       "testing": "Testing…",
@@ -414,7 +451,7 @@
   },
   "lab": {
     "title": "SQL lab",
-    "subtitle": "Teacher mode: prove the indicators by querying the data mart.",
+    "subtitle": "Prove the indicators by querying the data mart.",
     "examples": "Sample queries",
     "editor": "SQL query",
     "rules": "A single SELECT on the mart · max 500 rows and 8 s · Ctrl+Enter runs.",
@@ -426,7 +463,7 @@
     "title": "Evidence and methodology",
     "subtitle": "Prior studies, reference framework and objective-to-table traceability.",
     "spanishOnly": "Content is shown in Spanish, as in the report.",
-    "antecedents": "Prior studies (4)",
+    "antecedents": "Prior studies (5)",
     "framework": "Reference framework",
     "frameworkNote": "Framework sources are conceptual and methodological references, not empirical prior studies.",
     "trace": "Traceability studies → objectives → KPI",
@@ -462,6 +499,9 @@
     "disclaimer": "This tool does not diagnose; it only flags when a conversation may help."
   },
   "student": {
+    "peaksTitle": "What was behind each wave?",
+    "peak": "your best wave",
+    "peaksHint": "Average of your habits over the 4 weeks before each survey, next to your satisfaction (SWLS). A descriptive reading, not proof of cause.",
     "title": "My results",
     "subtitle": "Only you see your individual results.",
     "toSurvey": "Go to survey",

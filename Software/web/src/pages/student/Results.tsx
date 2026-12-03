@@ -2,8 +2,10 @@ import { ArrowDownRight, ArrowUpRight, Flame } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import Chart, { axisStyle } from '../../components/Chart';
+import Interpretation from '../../components/Interpretation';
 import { EmptyState, ErrorState, EstadoBadge, Loading, PageHeader, useTitle } from '../../components/ui';
 import { useResults } from '../../lib/hooks';
+import { useUI } from '../../lib/store';
 import { fmt, fmtDate, fmtSigned, SERIES } from '../../lib/util';
 import { SupportBanner } from './shared';
 
@@ -22,6 +24,7 @@ export default function Results() {
   const { t } = useTranslation();
   useTitle(t('nav.myResults'));
   const q = useResults();
+  const lang = useUI((s) => s.lang);
   if (q.isLoading) return <Loading rows={6} />;
   if (q.error || !q.data) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   const r = q.data;
@@ -41,6 +44,7 @@ export default function Results() {
     <div className="space-y-4">
       <PageHeader title={t('student.title')} subtitle={t('student.subtitle')} actions={<Link className="btn btn-primary" to="/mi/encuesta">{t('student.toSurvey')}</Link>} />
       {(r.alerta || open) && <SupportBanner />}
+      {last && <Interpretation key={lang} path={`/api/ai/interpretar?lang=${lang}`} title={t('interp.studentTitle')} hint={t('interp.studentHint')} />}
       {!last ? <EmptyState title={t('student.noSurveys')} hint={t('student.noSurveysHint')} /> : (
         <>
           <section aria-labelledby="latest">
@@ -82,7 +86,7 @@ export default function Results() {
         <h2 id="habits" className="mb-2 text-section">{t('student.habits', { n: r.resumen.semanasConsideradas })}</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label={t('student.hours')} value={fmt(r.resumen.HorasSignificativas)} hint={t('student.hoursHint')}><div className="mt-1"><EstadoBadge estado={ind('KPI-06')?.estado} /></div></Stat>
-          <Stat label={t('student.rating')} value={fmt(ind('VALORACION')?.valor)} hint="1–5" />
+          <Stat label={t('student.rating')} value={fmt(ind('KPI-09')?.valor)} hint="1–5"><div className="mt-1"><EstadoBadge estado={ind('KPI-09')?.estado} /></div></Stat>
           <Stat label={t('student.minutes')} value={fmt(r.resumen.MinutosActividad, 0)} hint={t('student.minutesHint')} />
           <Stat label={t('student.days')} value={fmt(ind('KPI-07')?.valor)} hint={t('student.daysHint')}><div className="mt-1"><EstadoBadge estado={ind('KPI-07')?.estado} /></div></Stat>
         </div>
@@ -90,6 +94,21 @@ export default function Results() {
           {(['actividad', 'interaccion'] as const).map((k) => <span key={k} className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1"><Flame size={14} className={r.rachas[k] ? 'text-warn-t' : 'text-muted'} aria-hidden /> {t(`student.streak.${k}`, { count: r.rachas[k] })}</span>)}
         </div>
       </section>
+      {r.picos.length > 0 && (
+        <section className="card" aria-labelledby="peaks" data-testid="peaks">
+          <h2 id="peaks" className="text-section">{t('student.peaksTitle')}</h2>
+          <p className="mb-2 text-label text-muted">{t('student.peaksHint')}</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-label tnum">
+              <thead><tr className="text-muted">{[t('common.wave'), 'SWLS', t('student.hours'), t('student.days'), t('student.rating')].map((h) => <th key={h} scope="col" className="px-2 py-1 text-right font-medium first:text-left">{h}</th>)}</tr></thead>
+              <tbody>{r.picos.map((p) => {
+                const best = p.swls === Math.max(...r.picos.map((x) => x.swls));
+                return <tr key={p.ola} className={`border-t border-line ${best ? 'font-semibold' : ''}`}><th scope="row" className="px-2 py-1 text-left font-normal">{t('common.wave')} {p.ola}{best ? ` · ${t('student.peak')}` : ''}</th>{[p.swls, p.horas, p.dias, p.valoracion].map((v, i) => <td key={i} className="px-2 py-1 text-right">{v === null ? '—' : fmt(v)}</td>)}</tr>;
+              })}</tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {r.semanas.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-2">
           {([['HorasSemana', 'student.hours'], ['DiasActividadFisica', 'student.days'], ['ValoracionInteraccion', 'student.rating'], ['MinutosActividad', 'student.minutes']] as const).map(([k, label], i) => {

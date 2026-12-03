@@ -71,7 +71,8 @@
       "KPI-05": "Índice de cambio neto",
       "KPI-06": "Horas semanales de interacción significativa",
       "KPI-07": "Días semanales de actividad física",
-      "KPI-08": "Índice de alerta"
+      "KPI-08": "Índice de alerta",
+      "KPI-09": "Calidad de las interacciones"
     },
     "unit": {
       "KPI-01": "de 5 a 35",
@@ -81,7 +82,8 @@
       "KPI-05": "índice −1 a +1",
       "KPI-06": "horas por semana",
       "KPI-07": "días por semana",
-      "KPI-08": "índice 0 a 1"
+      "KPI-08": "índice 0 a 1",
+      "KPI-09": "valoración de 1 a 5"
     },
     "goal": "bueno",
     "noPrev": "Sin medición anterior",
@@ -157,15 +159,14 @@
   },
   "login": {
     "title": "Ingresar",
-    "subtitle": "Seguimiento del bienestar subjetivo universitario",
+    "subtitle": "Evalúa y mejora tu bienestar subjetivo universitario",
     "roleLabel": "Perfil",
     "email": "Correo institucional",
     "submit": "Ingresar",
     "demo": "Ingreso de demostración sin contraseña, con datos sintéticos. No usar así en producción.",
     "role": {
       "ESTUDIANTE": "Estudiante",
-      "BIENESTAR": "Bienestar",
-      "ADMIN": "Docente"
+      "BIENESTAR": "Bienestar"
     }
   },
   "settings": {
@@ -319,9 +320,35 @@
     "note": "El índice de aplicación mide el uso que declara el estudiante, no el efecto en su bienestar. Para ver si quienes aplican mejoran más, mira el Reporte 8, bloque B (asociación descriptiva, no causal). Los datos provienen del mart: ejecuta el ETL para ver los últimos cambios.",
     "index": "Índice de aplicación (declarado)",
     "toReport": "Ver el análisis en el Reporte 8",
+    "helps": "¿Ayudan las recomendaciones?",
+    "useOf": "Cambio neto del SWLS (KPI-05) según el uso",
+    "helpsHint": "Compara el cambio de bienestar de quienes aplicaron recomendaciones con el de quienes no (Reporte 8, bloque B).",
+    "helpsNote": "Es una asociación descriptiva, no una prueba de causalidad: quien aplica puede ser quien ya venía mejorando. «k» = suprimido por anonimato.",
     "byCategory": "Por categoría",
     "bySource": "Por origen",
     "byState": "Por estado"
+  },
+  "interp": {
+    "run": "Interpretar con IA",
+    "again": "Interpretar de nuevo",
+    "running": "Interpretando…",
+    "byAi": "Redactado con IA ({{name}})",
+    "byRules": "Lectura por reglas del sistema",
+    "fallback": "La IA no respondió; se usaron las reglas.",
+    "level": "Nivel orientativo de atención",
+    "levels": {
+      "BAJO": "bajo",
+      "MEDIO": "medio",
+      "ALTO": "alto"
+    },
+    "reasons": "Por qué",
+    "attention": "Puntos de atención",
+    "studentTitle": "¿Qué dicen mis resultados?",
+    "studentHint": "La IA explica en palabras tus indicadores. Solo recibe su estado, sin tu identidad.",
+    "overviewTitle": "Lectura del resumen con IA",
+    "reportTitle": "Lectura del Reporte {{n}} con IA",
+    "helpsTitle": "Lectura con IA: ¿quienes aplican mejoran más?",
+    "adminHint": "Solo se envían datos agregados con anonimato k; la IA no calcula, solo interpreta lo que muestra la pantalla."
   },
   "recValue": {
     "Interacción": "Interacción",
@@ -349,6 +376,13 @@
     "more": "SWLS (más)",
     "less": "SWLS (menos)",
     "diff": "Diferencia",
+    "habitsTitle": "¿Cumplir la meta de cada hábito se acompaña de más satisfacción?",
+    "habitsHint": "SWLS promedio de los estudiantes según el semáforo de su hábito (mismas metas que los KPI-06, KPI-07 y KPI-09). ρ es la correlación de Spearman con el SWLS.",
+    "band": "Semáforo",
+    "weak": "débil",
+    "moderate": "moderada",
+    "strong": "fuerte",
+    "marker": "Marcador de salud física del modelo: los días semanales de actividad física (KPI-07), que el estudiante registra cada semana. No se mide una variable clínica.",
     "matrix": "Correlación de Spearman",
     "matrixHint": "Una observación por estudiante (n = {{n}})."
   },
@@ -374,7 +408,6 @@
     "subtitle": "Calibra la suficiencia, las alertas y el semáforo.",
     "warning": "Estos cambios modifican el semáforo, las alertas y las recomendaciones. Después de cambiar reglas vuelve a ejecutar el ETL para recalcular el data mart.",
     "toEtl": "Ir al ETL",
-    "readOnly": "Modo docente: solo lectura.",
     "rules": "Reglas",
     "type": {
       "SUFICIENCIA": "Suficiencia",
@@ -405,6 +438,10 @@
       "keyOptional": "Opcional para este proveedor.",
       "deleteKey": "Borrar la clave guardada",
       "privacy": "Al proveedor solo se envía el estado de los indicadores, sin identidad del estudiante.",
+      "models": "Ver modelos disponibles",
+      "listing": "Consultando…",
+      "modelsFound": "{{n}} modelos disponibles con tu clave. Toca uno para usarlo y guarda el asistente.",
+      "modelsFail": "No se pudo listar los modelos: {{error}}",
       "save": "Guardar asistente",
       "test": "Probar conexión",
       "testing": "Probando…",
@@ -414,7 +451,7 @@
   },
   "lab": {
     "title": "Laboratorio SQL",
-    "subtitle": "Modo docente: demuestra los indicadores consultando el data mart.",
+    "subtitle": "Demuestra los indicadores consultando el data mart.",
     "examples": "Consultas de ejemplo",
     "editor": "Consulta SQL",
     "rules": "Solo un SELECT sobre el mart · máx. 500 filas y 8 s · Ctrl+Enter ejecuta.",
@@ -426,7 +463,7 @@
     "title": "Evidencia y metodología",
     "subtitle": "Antecedentes, marco de referencia y trazabilidad de objetivos a tablas.",
     "spanishOnly": "El contenido se muestra en español, como en el informe.",
-    "antecedents": "Antecedentes (4)",
+    "antecedents": "Antecedentes (5)",
     "framework": "Marco de referencia",
     "frameworkNote": "Las fuentes del marco son referencias conceptuales y metodológicas, no antecedentes empíricos.",
     "trace": "Trazabilidad antecedentes → objetivos → KPI",
@@ -462,6 +499,9 @@
     "disclaimer": "Esta herramienta no diagnostica; solo señala cuándo conviene conversar."
   },
   "student": {
+    "peaksTitle": "¿Qué había detrás de cada medición?",
+    "peak": "tu mejor medición",
+    "peaksHint": "Promedio de tus hábitos en las 4 semanas previas a cada encuesta, junto a tu satisfacción (SWLS). Es una lectura descriptiva, no una prueba de causa.",
     "title": "Mis resultados",
     "subtitle": "Solo tú ves tus resultados individuales.",
     "toSurvey": "Ir a la encuesta",

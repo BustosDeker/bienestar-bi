@@ -11,6 +11,7 @@ const KPI_TRACE: Record<string, [string, string, string]> = {
   'KPI-05': ['OE1', 'CambioSWLS ÷ NroConVariacion', 'Hecho_Bienestar'],
   'KPI-06': ['OE2', 'HorasSemana ÷ NroRegistrosSemana', 'Hecho_HabitoSemanal'], 'KPI-07': ['OE3', 'DiasActividadFisica ÷ NroRegistrosSemana', 'Hecho_HabitoSemanal'],
   'KPI-08': ['OE4', 'AlertaBienestar ÷ NroEncuestas', 'Hecho_Bienestar'],
+  'KPI-09': ['OE2', 'ValoracionInteraccion ÷ NroInteracciones', 'Hecho_Interaccion'],
 };
 
 function Table({ title, head, rows }: { title: string; head: string[]; rows: string[][] }) {

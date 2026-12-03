@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { GraduationCap, HeartHandshake, HeartPulse, Languages, LogIn, SunMoon } from 'lucide-react';
+import { HeartHandshake, HeartPulse, Languages, LogIn, SunMoon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
@@ -10,7 +10,6 @@ import { isDark, useUI } from '../lib/store';
 const ROLES: { rol: Rol; correo: string; icon: typeof HeartPulse }[] = [
   { rol: 'ESTUDIANTE', correo: 'estudiante1001@demo.edu', icon: HeartPulse },
   { rol: 'BIENESTAR', correo: 'bienestar@demo.edu', icon: HeartHandshake },
-  { rol: 'ADMIN', correo: 'docente@demo.edu', icon: GraduationCap },
 ];
 
 /** Ingreso de demostración: correo de USUARIO y selector de rol. */

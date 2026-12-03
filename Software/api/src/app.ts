@@ -1,4 +1,6 @@
+import { listModels } from './ai/http.js';
 import { callProvider } from './ai/index.js';
+import { interpretAggregate } from './ai/interpret.js';
 import { SAMPLE, activeCfg, publicSettings, resolve as resolveSettings, saveSettings, settingsSchema } from './ai/settings.js';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -14,6 +16,7 @@ import { drivers } from './lib/drivers.js';
 import { httpErr } from './lib/errors.js';
 import { dimensionValues, explore, exploreSchema } from './lib/explore.js';
 import { parseFilters } from './lib/filters.js';
+import { aggregateData, interpretSchema } from './lib/aggregates.js';
 import { allKpis, configKpi, kpiSql } from './lib/kpi.js';
 import { COUNT_MEASURES, DIMENSIONS, HIERARCHIES, MEASURES, validFor, type DimName, type Fact } from './lib/model.js';
 import { runReport } from './lib/reports.js';
@@ -27,19 +30,18 @@ type Env = { Variables: { session: Session } };
 const PUBLIC = new Set(['POST /api/auth/login', 'GET /api/health']);
 const E: Rol[] = ['ESTUDIANTE'];
 const B: Rol[] = ['BIENESTAR'];
-const S: Rol[] = ['BIENESTAR', 'ADMIN'];          // ADMIN = modo docente: agregados, sin datos individuales ni cambios de reglas
-const ALL: Rol[] = ['ESTUDIANTE', 'BIENESTAR', 'ADMIN'];
+const ALL: Rol[] = ['ESTUDIANTE', 'BIENESTAR'];
 const PERMISSIONS: [string, Rol[]][] = [
   ['GET /api/auth/me', ALL], ['POST /api/auth/logout', ALL], ['GET /api/meta', ALL],
   ['GET /api/consentimiento', E], ['POST /api/consentimiento', E], ['GET /api/encuesta', E], ['POST /api/encuesta', E],
   ['POST /api/interaccion', E], ['POST /api/actividad', E], ['GET /api/semana', E], ['POST /api/semana/cerrar', E],
-  ['GET /api/mis-resultados', E], ['POST /api/ai/recommend', E], ['POST /api/recomendaciones/generar', E], ['PATCH /api/recomendaciones', E],
+  ['GET /api/mis-resultados', E], ['POST /api/ai/recommend', E], ['POST /api/ai/interpretar', E], ['POST /api/ai/interpretar/agregado', B], ['POST /api/recomendaciones/generar', E], ['PATCH /api/recomendaciones', E],
   ['GET /api/recomendaciones', ALL],
-  ['GET /api/kpis', S], ['GET /api/kpis/:id/sql', S], ['GET /api/reports/:n', S], ['POST /api/explore', S], ['GET /api/explore/values', S], ['GET /api/drivers', S],
+  ['GET /api/kpis', B], ['GET /api/kpis/:id/sql', B], ['GET /api/reports/:n', B], ['POST /api/explore', B], ['GET /api/explore/values', B], ['GET /api/drivers', B],
   ['GET /api/seguimientos', B], ['PATCH /api/seguimientos/:id', B], ['POST /api/seguimientos/generar', B],
-  ['GET /api/config/reglas', S], ['PUT /api/config/reglas', B], ['GET /api/config/kpi', S], ['PUT /api/config/kpi', B],
-  ['GET /api/config/ia', S], ['PUT /api/config/ia', B], ['POST /api/config/ia/probar', B],
-  ['POST /api/etl/run', S], ['GET /api/etl/runs', S], ['GET /api/dq', S], ['POST /api/sql', S], ['GET /api/sql/examples', S],
+  ['GET /api/config/reglas', B], ['PUT /api/config/reglas', B], ['GET /api/config/kpi', B], ['PUT /api/config/kpi', B],
+  ['GET /api/config/ia', B], ['PUT /api/config/ia', B], ['POST /api/config/ia/probar', B], ['POST /api/config/ia/modelos', B],
+  ['POST /api/etl/run', B], ['GET /api/etl/runs', B], ['GET /api/dq', B], ['POST /api/sql', B], ['GET /api/sql/examples', B],
 ];
 const RULES = PERMISSIONS.map(([k, roles]) => ({ re: new RegExp(`^${k.replace(/:\w+/g, '[^/]+')}$`), roles }));
 
@@ -102,7 +104,7 @@ export function createApp() {
   app.get('/api/health', (c) => c.json({ ok: true }));
 
   /* ---- sesión ---- */
-  const loginSchema = z.object({ correo: z.string().trim().email().max(120), rol: z.enum(['ESTUDIANTE', 'BIENESTAR', 'ADMIN']) });
+  const loginSchema = z.object({ correo: z.string().trim().email().max(120), rol: z.enum(['ESTUDIANTE', 'BIENESTAR']) });
   app.post('/api/auth/login', async (c) => {
     if (!config.auth.demo) return c.json({ error: 'El ingreso de demostración está desactivado en este entorno' }, 403);
     if (!limit(`login|${ipOf(c)}`, config.loginLimitPerMin)) return c.json({ error: 'Demasiados intentos. Espera un minuto.' }, 429);
@@ -168,7 +170,18 @@ export function createApp() {
     if (!limit(`ai|${me(c)}`, 6)) return c.json({ error: 'Demasiadas solicitudes de recomendaciones. Espera un minuto.' }, 429);
     return c.json(await stu.aiRecommend(me(c), lang(c)));
   });
-  /* El estudiante ve las suyas; Bienestar y Docente solo ven el agregado */
+  app.post('/api/ai/interpretar', async (c) => {
+    if (!limit(`ai|${me(c)}`, 6)) return c.json({ error: 'Demasiadas solicitudes. Espera un minuto.' }, 429);
+    return c.json(await stu.interpretMe(me(c), lang(c)));
+  });
+  /* Bienestar: la IA interpreta solo datos agregados que el servidor vuelve a consultar (k-anonimato), nunca lo que envía el navegador */
+  app.post('/api/ai/interpretar/agregado', async (c) => {
+    const b = await body(c, interpretSchema);
+    const f = parseFilters(q(c));
+    if (!limit(`ai|${c.get('session').sub}`, 6)) return c.json({ error: 'Demasiadas solicitudes. Espera un minuto.' }, 429);
+    return c.json(await interpretAggregate(b.tipo, await aggregateData(b.tipo, f, b.n, b.bloque), f.lang));
+  });
+  /* El estudiante ve las suyas; Bienestar solo ve el agregado */
   app.get('/api/recomendaciones', async (c) => c.get('session').rol === 'ESTUDIANTE'
     ? c.json({ propias: await stu.myRecommendations(me(c)) })
     : c.json(await bien.recommendationSummary(parseFilters(q(c)))));
@@ -196,6 +209,16 @@ export function createApp() {
       return c.json({ ok: true, ms: Date.now() - t0, recomendaciones });
     } catch (e: any) {
       return c.json({ ok: false, ms: Date.now() - t0, error: String(e?.message ?? e).replace(cfg.apiKey || '\u0000', '***').slice(0, 200) });
+    }
+  });
+  app.post('/api/config/ia/modelos', async (c) => {
+    if (!limit(`iamodels|${c.get('session').sub}`, 10)) return c.json({ error: 'Demasiadas consultas. Espera un minuto.' }, 429);
+    const b = await body(c, settingsSchema);
+    const { cfg } = await resolveSettings({ ...b, modelo: b.modelo || 'listar' });   // para listar no hace falta un modelo todavía
+    try {
+      return c.json({ ok: true, modelos: (await listModels(cfg)).sort() });
+    } catch (e: any) {
+      return c.json({ ok: false, modelos: [], error: String(e?.message ?? e).replace(cfg.apiKey || '\u0000', '***').slice(0, 220) });
     }
   });
   app.post('/api/etl/run', async (c) => c.json(await bien.runEtl()));
