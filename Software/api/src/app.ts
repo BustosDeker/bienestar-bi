@@ -230,3 +230,7 @@ export function createApp() {
   app.notFound((c) => c.json({ error: 'No encontrado' }, 404));
   return app;
 }
+
+/** Aplicación por defecto: Vercel detecta la API Hono por esta exportación (src/app.ts). En local se arranca con createApp() desde server.ts. */
+const app: Hono<any> = createApp();   // anotado: sin el tipo explícito TypeScript infiere el tipo de todas las rutas y agota la memoria
+export default app;

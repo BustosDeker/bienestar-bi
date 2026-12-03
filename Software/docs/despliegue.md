@@ -15,6 +15,7 @@ Un solo RDS. Nada de NAT Gateway, Multi-AZ, Aurora, QuickSight, OpenSearch, Elas
 - **El ingreso de demostración queda desactivado en producción** (`AUTH_DEMO=false`). Antes de usar datos reales hay que implementar autenticación (ver [privacidad.md](privacidad.md)); no actives `AUTH_DEMO` en una URL pública con datos reales.
 - Guarda las credenciales en **SSM Parameter Store** (nivel estándar) o en variables cifradas de la función; nunca en el repositorio.
 - **Lambda con Function URL**: empaqueta `api/` (`npm run build` genera `dist/`; el *handler* es `dist/src/lambda.handler`, adaptador `hono/aws-lambda`). Runtime Node.js 20. Requiere que la función alcance RDS (VPC con subredes públicas o RDS accesible; evita NAT Gateway).
+- **Alternativa sin Lambda:** web y API en Vercel (plan gratuito) con la base en RDS; ver [despliegue_vercel.md](despliegue_vercel.md).
 - Alternativa más simple para una sustentación: ejecutar la API en tu equipo con `npm start` y la BD en RDS.
 
 ### Rendimiento sobre RDS Express (db.t3.micro)
