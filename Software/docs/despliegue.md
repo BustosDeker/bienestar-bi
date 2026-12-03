@@ -17,6 +17,13 @@ Un solo RDS. Nada de NAT Gateway, Multi-AZ, Aurora, QuickSight, OpenSearch, Elas
 - **Lambda con Function URL**: empaqueta `api/` (`npm run build` genera `dist/`; el *handler* es `dist/src/lambda.handler`, adaptador `hono/aws-lambda`). Runtime Node.js 20. Requiere que la función alcance RDS (VPC con subredes públicas o RDS accesible; evita NAT Gateway).
 - Alternativa más simple para una sustentación: ejecutar la API en tu equipo con `npm start` y la BD en RDS.
 
+### Rendimiento sobre RDS Express (db.t3.micro)
+Medido contra una instancia real: SQL Server 2019 Express con 725 MB de memoria máxima. Con el plan por defecto varias consultas esperaban 25 s o más un permiso de memoria (`RESOURCE_SEMAPHORE`) aunque usaban solo unos cientos de milisegundos de CPU, y los reportes 1, 3, 4 y 7, Drivers y Seguimientos agotaban el tiempo. Lo corrige la API, sin cambiar resultados:
+- `DB_QUERY_OPTIONS`: cláusula `OPTION` que se añade a cada SELECT. Por defecto, si `DB_HOST` no es local, `MAX_GRANT_PERCENT = 5, MERGE JOIN, LOOP JOIN`; en local, vacía (en Docker con SQL Server 2022 no hace falta y empeora Drivers). Hay que evitar `HASH JOIN` y `LOOP JOIN` solo: el primero provoca la espera y el segundo hace que el reporte 3 tarde minutos.
+- `DB_POOL_MAX`: consultas simultáneas por pool (8 en local, 4 en RDS).
+- Los bloques por estudiante de Drivers se guardan en tablas temporales dentro del mismo lote.
+Con eso, todas las pantallas responden en 1–3 s (los KPI, unos 3 s). `aws-init.sh` además activa el estimador de cardinalidad clásico en `Mart_Bienestar`.
+
 ## 3. Web
 `cd web && npm run build` y sube `dist/` a un bucket **S3** privado con **CloudFront** delante (acceso mediante OAC). Reglas de CloudFront:
 - Comportamiento `/api/*` hacia la Function URL de la Lambda (sin caché), o define `VITE_API_PROXY` solo en desarrollo.

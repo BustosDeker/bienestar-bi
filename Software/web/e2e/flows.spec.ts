@@ -162,7 +162,7 @@ test('explorador: drill-down, arrastre y cruce inválido deshabilitado', async (
   await expect(page.getByText('Drill-across')).toBeVisible();
 });
 
-test('configuración, drivers, recomendaciones y evidencia', async ({ page }) => {
+test('configuración, drivers y recomendaciones', async ({ page }) => {
   await login(page, BIENESTAR);
   await page.goto('/configuracion');
   await page.getByRole('button', { name: 'Guardar umbrales' }).click();
@@ -172,9 +172,6 @@ test('configuración, drivers, recomendaciones y evidencia', async ({ page }) =>
   await expect(page.getByTestId('habit-bands').locator('[data-habit]')).toHaveCount(3);   // SWLS según el semáforo de KPI-06, KPI-07 y KPI-09
   await page.goto('/recomendaciones');
   await expect(page.getByTestId('rec-index')).toBeVisible();
-  await page.goto('/evidencia');
-  await expect(page.getByRole('heading', { name: 'Antecedentes (5)' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Marco de referencia' })).toBeVisible();
 });
 
 test('paleta Ctrl+K, idioma y tema', async ({ page }) => {
@@ -183,12 +180,12 @@ test('paleta Ctrl+K, idioma y tema', async ({ page }) => {
   await expect(page.locator('article[data-kpi]')).toHaveCount(9);
   await page.keyboard.press('Control+k');
   await expect(page.getByPlaceholder('Escribe una página o acción…')).toBeFocused();
-  await page.keyboard.type('Evidencia');
+  await page.keyboard.type('Drivers');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/evidencia/);
+  await expect(page).toHaveURL(/drivers/);
   await page.keyboard.press('Control+k');
   await page.getByRole('option', { name: 'Switch to English' }).click();
-  await expect(page.getByRole('heading', { name: 'Evidence and methodology' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What goes with higher wellbeing?' })).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByRole('option', { name: 'Toggle light or dark theme' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);

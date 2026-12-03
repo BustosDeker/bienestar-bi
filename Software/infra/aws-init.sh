@@ -30,6 +30,10 @@ for f in 01_oltp seed/01_seed_oltp 02_mart 03_etl 04_kpi 05_app seed/02_seed_aco
   "${SQL[@]}" -i "$TMP/x.sql" > "$TMP/salida.txt" || { tail -30 "$TMP/salida.txt"; exit 1; }
   grep -E '^(Msg|Seed)' "$TMP/salida.txt" || true
 done
+# SQL Server 2019 (RDS) estima peor que el 2022 de desarrollo; el estimador clásico mejora varios planes. La lentitud por falta de memoria de la
+# instancia pequeña se corrige en la API (DB_QUERY_OPTIONS y DB_POOL_MAX, ver docs/despliegue.md)
+echo ">> Estimador de cardinalidad clásico en Mart_Bienestar"
+"${SQL[@]}" -d Mart_Bienestar -Q "ALTER DATABASE SCOPED CONFIGURATION SET LEGACY_CARDINALITY_ESTIMATION = ON"
 echo ">> ETL inicial"; "${SQL[@]}" -Q "EXEC Mart_Bienestar.dbo.usp_ETL_Completo"
 
 cat <<EOF

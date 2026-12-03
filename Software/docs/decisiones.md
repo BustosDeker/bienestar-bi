@@ -38,7 +38,7 @@ No se cambió ningún nombre de tabla, columna ni medida.
 | Tema | Decisión |
 |---|---|
 | Acceso | Correo de `USUARIO` + selector de perfil, sin contraseña (el modelo de 25 tablas no guarda contraseñas). Sustituye el inicio de sesión con contraseña de la versión anterior. |
-| Funciones que vuelven | «Ver consulta SQL», Laboratorio SQL y Evidencia se habían quitado a pedido; la especificación nueva los exige. |
+| Funciones que vuelven | «Ver consulta SQL» y Laboratorio SQL se habían quitado a pedido; la especificación nueva los exige. La pantalla Evidencia se retiró de la aplicación: los antecedentes y la trazabilidad quedan en el informe. |
 | Funciones retiradas | Coach de IA como página aparte (ahora recomendaciones del estudiante), modo demostración sin API, densidad y selector de k en Ajustes, filtros de sexo y edad en la barra (disponibles como segmentadores en el Explorador). |
 | Interfaz | Componentes propios sobre Radix y Tailwind (estilo shadcn/ui, sin su generador). Minigráficos en SVG. |
 | Configuración | El usuario de la API puede actualizar solo `REGLA_BIENESTAR.valor` y los umbrales de `CONFIG_KPI` (excepción al «solo lectura» del mart). |

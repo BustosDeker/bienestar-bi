@@ -22,7 +22,6 @@ Ingresa con tu correo y elige el perfil. Idioma, tema y color están en **Ajuste
 - **ETL y calidad:** ejecuta la carga y revisa auditoría y reglas.
 - **Reglas y umbrales:** calibra suficiencia, alertas y semáforo (después ejecuta el ETL).
 - **Laboratorio SQL:** consultas de solo lectura con ejemplos.
-- **Evidencia:** antecedentes, marco de referencia, trazabilidad y definiciones.
 
 - **Drivers:** SWLS promedio según el semáforo de cada hábito (horas, calidad de la interacción y días de actividad física), correlación de Spearman y rankings por vínculo y actividad. Es una asociación, no una causa. Los días de actividad física son el marcador de salud física del modelo.
 

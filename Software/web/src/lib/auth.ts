@@ -7,7 +7,7 @@ export interface User { correo: string; rol: Rol; cod_estudiante: number | null 
 interface AuthState { user: User | null; ready: boolean; setUser: (u: User | null) => void }
 export const useAuth = create<AuthState>((set) => ({ user: null, ready: false, setUser: (user) => set({ user, ready: true }) }));
 
-const STAFF = ['/', '/reportes', '/explorador', '/seguimientos', '/recomendaciones', '/drivers', '/etl', '/configuracion', '/sql', '/evidencia', '/ajustes'];
+const STAFF = ['/', '/reportes', '/explorador', '/seguimientos', '/recomendaciones', '/drivers', '/etl', '/configuracion', '/sql', '/ajustes'];
 /** Páginas permitidas por rol (la API también lo impone). */
 export const ACCESS: Record<Rol, string[]> = {
   BIENESTAR: STAFF,

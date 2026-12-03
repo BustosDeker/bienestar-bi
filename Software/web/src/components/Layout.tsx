@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import {
-  BookOpen, BrainCircuit, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, Compass, Database, FileSpreadsheet, Filter, HeartPulse, LayoutDashboard, LifeBuoy, LogOut, MoreHorizontal, NotebookPen, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, UserRound, Workflow, type LucideIcon,
+  BrainCircuit, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, Compass, Database, FileSpreadsheet, Filter, HeartPulse, LayoutDashboard, LifeBuoy, LogOut, MoreHorizontal, NotebookPen, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,6 @@ const NAV: NavItem[] = [
   { to: '/etl', key: 'etl', icon: Workflow },
   { to: '/configuracion', key: 'config', icon: SlidersHorizontal },
   { to: '/sql', key: 'sql', icon: Database },
-  { to: '/evidencia', key: 'evidence', icon: BookOpen },
   { to: '/mi', key: 'myResults', icon: HeartPulse },
   { to: '/mi/encuesta', key: 'survey', icon: ClipboardList },
   { to: '/mi/registro', key: 'logs', icon: NotebookPen },

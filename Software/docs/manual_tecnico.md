@@ -42,7 +42,7 @@ React + Vite (PWA)  ──/api──►  Hono (Node 20, adaptador Lambda)  ─�
 El perfil Estudiante lee las vistas `v_hecho*` (en vivo desde el OLTP), por lo que ve sus datos sin esperar al ETL. El perfil Bienestar lee los hechos: refleja los cambios al ejecutar el ETL.
 
 ## Web (`Software/web/src`)
-`pages/` (perfil Bienestar), `pages/student/`, `components/`, `lib/`, `content/evidence.ts` (texto del informe). Las traducciones se editan en `scripts/i18n.py` (`npm run i18n`).
+`pages/` (perfil Bienestar), `pages/student/`, `components/`, `lib/`. Las traducciones se editan en `scripts/i18n.py` (`npm run i18n`).
 
 ## Calidad
 - Unitarias: semáforo (incluido sentido MENOR), KPI como cociente, matriz, k-anonimato, laboratorio SQL, IA, permisos.

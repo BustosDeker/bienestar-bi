@@ -83,14 +83,14 @@ export async function computeKpi(d: KpiDef, cfg: ConfigKpi, f: Resolved): Promis
     query<any>(martPool, `SELECT escuela = p.Escuela, ola = ${olaExpr}, valor = ${ratio(d.num, d.den)}, n = COUNT(DISTINCT h.KeyEstudiante)
 ${kpiFrom(d.fact)}
 ${where([...conds, `${olaExpr} IS NOT NULL`])}
-GROUP BY GROUPING SETS ((${olaExpr}), (p.Escuela, ${olaExpr}))
-ORDER BY ola, escuela`, p),
+GROUP BY GROUPING SETS ((${olaExpr}), (p.Escuela, ${olaExpr}))`, p),   // sin ORDER BY: en SQL Server 2019 (RDS) ordenar aquí multiplica el tiempo por 25; se ordena abajo
     weekly ? query<any>(martPool, `SELECT semana = CONVERT(VARCHAR(10), c.InicioSemana, 23), valor = ${ratio(d.num, d.den)}, n = COUNT(DISTINCT h.KeyEstudiante)
 ${kpiFrom(d.fact)}
 ${where(conds)}
 GROUP BY c.InicioSemana ORDER BY c.InicioSemana`, p) : Promise.resolve([] as any[]),
   ]);
   const point = (grupo: string, r: any): Point => (hidden(r.n, config.k) ? { grupo, valor: null, n: r.n, sup: true } : { grupo, valor: r.valor, n: r.n });
+  groups.sort((x, y) => Number(x.ola) - Number(y.ola) || String(x.escuela ?? '').localeCompare(String(y.escuela ?? '')));
   const porOla = groups.filter((g) => g.escuela === null).map((g) => point(String(g.ola), g));
   const escuelas = groups.filter((g) => g.escuela !== null).map((g) => {
     const pt = point(String(g.ola), g);

@@ -14,7 +14,7 @@ Preparación: BD recién creada, API y web en marcha, `APP_TODAY=2026-12-07`, id
 | 6:45–7:30 | Explorador | Arrastrar dimensiones, Facultad → Escuela, filtro cruzado, dimensión no válida apagada. |
 | 7:30–8:15 | Seguimientos y recomendaciones | Seguimientos solo con consentimiento. En *Recomendaciones*, **¿Ayudan las recomendaciones?**: cambio neto de quienes las aplicaron (+0.38) frente a quienes no (+0.03), con su SQL y la lectura de la IA. Es una asociación sobre datos simulados con ese efecto incorporado, no una prueba. |
 | 8:15–9:00 | ETL y calidad, Reglas | Ejecutar `usp_ETL_Completo` (ver auditoría) y comprobar que los indicadores se actualizaron. Umbrales editables, propuestos y por calibrar. |
-| 9:00–9:30 | Drivers y Evidencia | SWLS promedio según el semáforo de horas, calidad de la interacción y días de actividad física (KPI-06, KPI-09, KPI-07) con su correlación; correlación no es causalidad; cuatro antecedentes y marco de referencia separados. |
+| 9:00–9:30 | Drivers | SWLS promedio según el semáforo de horas, calidad de la interacción y días de actividad física (KPI-06, KPI-09, KPI-07) con su correlación; correlación no es causalidad. |
 | 9:30–10:00 | Cierre | IA no predictiva, interpretativa: el proveedor (reglas, Gemini, Groq, OpenAI, Anthropic, Bedrock…) se elige en Configuración > Asistente de IA; solo recibe indicadores o datos agregados y, si falla, responden las reglas. Límites: encuesta piloto y despliegue pendientes. El análisis de recomendaciones (Reporte 8) es descriptivo, no causal. |
 
 No presentar las cifras como resultados reales sobre estudiantes.

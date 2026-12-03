@@ -14,6 +14,13 @@ export const config = {
     lab: { user: env.DB_LAB_USER ?? 'bienestar_sqllab', password: env.DB_LAB_PASSWORD ?? 'Lab#Bienestar2026' },
     oltpName: env.DB_OLTP_NAME ?? 'BienestarOLTP',
     martName: env.DB_MART_NAME ?? 'Mart_Bienestar',
+    /** Opciones que se añaden a cada SELECT (cláusula OPTION). En instancias pequeñas (RDS db.t3.micro, SQL Server 2019 con 725 MB) el plan
+     *  por defecto pide más memoria de la libre y la consulta espera 25 s o más (RESOURCE_SEMAPHORE). Con tope de memoria y cruces por bucle
+     *  tardan menos de 2 s (los volúmenes son de decenas de miles de filas). Por defecto solo si la base no es local (en Docker con SQL Server 2022
+     *  no hacen falta y los cruces por bucle empeoran Drivers). Vacío = sin opciones. */
+    /** Consultas simultáneas por pool. En una instancia pequeña, varias consultas pesadas a la vez se disputan la memoria y se esperan entre sí. */
+    poolMax: Number(env.DB_POOL_MAX ?? (['localhost', '127.0.0.1', '::1'].includes(env.DB_HOST ?? 'localhost') ? 8 : 4)),
+    queryOptions: env.DB_QUERY_OPTIONS ?? (['localhost', '127.0.0.1', '::1'].includes(env.DB_HOST ?? 'localhost') ? '' : 'MAX_GRANT_PERCENT = 5, MERGE JOIN, LOOP JOIN'),
   },
   /** Fecha "de hoy" para la demostración (AAAA-MM-DD). Vacía = fecha del sistema. */
   appToday: env.APP_TODAY ?? '',

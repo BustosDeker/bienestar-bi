@@ -31,7 +31,6 @@ const router = createBrowserRouter([
           page('/etl', () => import('./pages/Etl')),
           page('/configuracion', () => import('./pages/Config')),
           page('/sql', () => import('./pages/SqlLab')),
-          page('/evidencia', () => import('./pages/Evidence')),
           page('/ajustes', () => import('./pages/Settings')),
           page('/mi', () => import('./pages/student/Results')),
           page('/mi/encuesta', () => import('./pages/student/Survey')),

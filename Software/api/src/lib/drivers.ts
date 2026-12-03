@@ -9,12 +9,17 @@ import { spearman } from './stats.js';
 
 export const DRIVER_VARS = ['HorasSemana', 'ValoracionInteraccion', 'DiasActividadFisica', 'MinutosActividad', 'PuntajeSWLS'] as const;
 
+/** Cláusula OPTION configurada (DB_QUERY_OPTIONS); cada sentencia del lote la lleva porque `query` solo la añade a los SELECT de una sentencia. */
+const opt = () => (config.db.queryOptions.trim() ? `\nOPTION (${config.db.queryOptions})` : '');
+
+/* Cada bloque por estudiante se guarda en una tabla temporal: así SQL Server planifica cada paso con sus tamaños reales. Todo junto en un solo
+   plan, en una instancia pequeña (RDS) pedía más memoria de la libre y la consulta esperaba más de 30 s. El resultado es el mismo. */
+
 /** SWLS promedio de cada estudiante en el periodo. */
-const swlsCte = (conds: string[]) => `swls AS (
-  SELECT h.KeyEstudiante, swls = AVG(h.PuntajeSWLS * 1.0)
-  FROM ${fromFact('bienestar')}
-  ${where(conds)}
-  GROUP BY h.KeyEstudiante)`;
+const swlsInto = (conds: string[]) => `SELECT h.KeyEstudiante, swls = AVG(h.PuntajeSWLS * 1.0) INTO #swls
+FROM ${fromFact('bienestar')}
+${where(conds)}
+GROUP BY h.KeyEstudiante${opt()};`;
 
 /** Ranking: por grupo, SWLS de la mitad de estudiantes con más tiempo semanal menos el de la mitad con menos. */
 function ranking(kind: 'vinculo' | 'actividad', f: Resolved) {
@@ -24,23 +29,22 @@ function ranking(kind: 'vinculo' | 'actividad', f: Resolved) {
   const grupo = isV ? 'i.TipoVinculo' : 'a.Actividad';
   const medida = isV ? 'HorasSignificativas' : 'MinutosActividad';
   const sql = `-- Drivers (${isV ? 'vínculos' : 'actividades'}): ranking descriptivo
-WITH ${swlsCte(conds)},
-semanas AS (
-  SELECT h.KeyEstudiante, n = SUM(h.NroRegistrosSemana)
-  FROM ${fromFact('habito')}
-  ${where(conds)}
-  GROUP BY h.KeyEstudiante),
-x AS (
-  SELECT h.KeyEstudiante, grupo = ${grupo}, total = SUM(h.${medida} * 1.0)
-  FROM ${fromFact(isV ? 'interaccion' : 'actividad')}
-  ${where([...conds, CLOSED_WEEK])}
-  GROUP BY h.KeyEstudiante, ${grupo}),
-base AS (   -- todos los estudiantes con semanas, tengan o no registros del grupo (0)
+DROP TABLE IF EXISTS #swls, #semanas, #x;
+${swlsInto(conds)}
+SELECT h.KeyEstudiante, n = SUM(h.NroRegistrosSemana) INTO #semanas
+FROM ${fromFact('habito')}
+${where(conds)}
+GROUP BY h.KeyEstudiante${opt()};
+SELECT h.KeyEstudiante, grupo = ${grupo}, total = SUM(h.${medida} * 1.0) INTO #x
+FROM ${fromFact(isV ? 'interaccion' : 'actividad')}
+${where([...conds, CLOSED_WEEK])}
+GROUP BY h.KeyEstudiante, ${grupo}${opt()};
+WITH base AS (   -- todos los estudiantes con semanas, tengan o no registros del grupo (0)
   SELECT g.grupo, s.KeyEstudiante, porSemana = ISNULL(x.total, 0) / s.n, w.swls
-  FROM semanas s
-  CROSS JOIN (SELECT DISTINCT grupo FROM x) g
-  JOIN swls w ON w.KeyEstudiante = s.KeyEstudiante
-  LEFT JOIN x ON x.KeyEstudiante = s.KeyEstudiante AND x.grupo = g.grupo),
+  FROM #semanas s
+  CROSS JOIN (SELECT DISTINCT grupo FROM #x) g
+  JOIN #swls w ON w.KeyEstudiante = s.KeyEstudiante
+  LEFT JOIN #x x ON x.KeyEstudiante = s.KeyEstudiante AND x.grupo = g.grupo),
 y AS (SELECT *, mitad = NTILE(2) OVER (PARTITION BY grupo ORDER BY porSemana, KeyEstudiante) FROM base)
 SELECT grupo, n = COUNT(*), porSemana = CAST(AVG(porSemana) AS DECIMAL(9,2)),
   swlsMas = CAST(AVG(CASE WHEN mitad = 2 THEN swls END) AS DECIMAL(9,2)),
@@ -48,44 +52,43 @@ SELECT grupo, n = COUNT(*), porSemana = CAST(AVG(porSemana) AS DECIMAL(9,2)),
   difSWLS = CAST(AVG(CASE WHEN mitad = 2 THEN swls END) - AVG(CASE WHEN mitad = 1 THEN swls END) AS DECIMAL(9,2))
 FROM y
 GROUP BY grupo
-ORDER BY difSWLS DESC`;
+ORDER BY difSWLS DESC${opt()}`;
   return { sql, p };
 }
 
-/** CTE por estudiante (hábitos y SWLS del periodo); la comparten la correlación y los tramos. */
-function studentCtes(conds: string[]) {
-  return `${swlsCte(conds)},
-hab AS (
-  SELECT h.KeyEstudiante, HorasSemana = SUM(h.HorasSemana) / SUM(h.NroRegistrosSemana),
-         DiasActividadFisica = SUM(h.DiasActividadFisica * 1.0) / SUM(h.NroRegistrosSemana), semanas = SUM(h.NroRegistrosSemana)
-  FROM ${fromFact('habito')}
-  ${where(conds)}
-  GROUP BY h.KeyEstudiante),
-val AS (
-  SELECT h.KeyEstudiante, ValoracionInteraccion = SUM(h.ValoracionInteraccion * 1.0) / SUM(h.NroInteracciones)
-  FROM ${fromFact('interaccion')}
-  ${where(conds)}
-  GROUP BY h.KeyEstudiante),
-mins AS (
-  SELECT h.KeyEstudiante, total = SUM(h.MinutosActividad * 1.0)
-  FROM ${fromFact('actividad')}
-  ${where([...conds, CLOSED_WEEK])}
-  GROUP BY h.KeyEstudiante),
-est AS (
+/** Bloques por estudiante (hábitos y SWLS del periodo) en tablas temporales; la correlación y los tramos comparten la CTE `est`. */
+function studentTables(conds: string[]) {
+  return `DROP TABLE IF EXISTS #swls, #hab, #val, #mins;
+${swlsInto(conds)}
+SELECT h.KeyEstudiante, HorasSemana = SUM(h.HorasSemana) / SUM(h.NroRegistrosSemana),
+       DiasActividadFisica = SUM(h.DiasActividadFisica * 1.0) / SUM(h.NroRegistrosSemana), semanas = SUM(h.NroRegistrosSemana) INTO #hab
+FROM ${fromFact('habito')}
+${where(conds)}
+GROUP BY h.KeyEstudiante${opt()};
+SELECT h.KeyEstudiante, ValoracionInteraccion = SUM(h.ValoracionInteraccion * 1.0) / SUM(h.NroInteracciones) INTO #val
+FROM ${fromFact('interaccion')}
+${where(conds)}
+GROUP BY h.KeyEstudiante${opt()};
+SELECT h.KeyEstudiante, total = SUM(h.MinutosActividad * 1.0) INTO #mins
+FROM ${fromFact('actividad')}
+${where([...conds, CLOSED_WEEK])}
+GROUP BY h.KeyEstudiante${opt()};`;
+}
+const EST = `est AS (
   SELECT hab.HorasSemana, val.ValoracionInteraccion, hab.DiasActividadFisica,
          MinutosActividad = ISNULL(mins.total, 0) / hab.semanas, PuntajeSWLS = swls.swls
-  FROM swls
-  JOIN hab ON hab.KeyEstudiante = swls.KeyEstudiante
-  LEFT JOIN val ON val.KeyEstudiante = swls.KeyEstudiante
-  LEFT JOIN mins ON mins.KeyEstudiante = swls.KeyEstudiante)`;
-}
+  FROM #swls swls
+  JOIN #hab hab ON hab.KeyEstudiante = swls.KeyEstudiante
+  LEFT JOIN #val val ON val.KeyEstudiante = swls.KeyEstudiante
+  LEFT JOIN #mins mins ON mins.KeyEstudiante = swls.KeyEstudiante)`;
 
 function perStudent(f: Resolved) {
   const p: Params = {};
   const conds = baseConds(f, p);
   const sql = `-- Drivers: una fila por estudiante para la correlación de Spearman
-WITH ${studentCtes(conds)}
-SELECT * FROM est`;
+${studentTables(conds)}
+WITH ${EST}
+SELECT * FROM est${opt()}`;
   return { sql, p };
 }
 
@@ -104,8 +107,9 @@ function tramos(f: Resolved) {
   WHERE e.${variable} IS NOT NULL
   GROUP BY fn.estado`;
   const sql = `-- Drivers: SWLS promedio según el semáforo de cada hábito (KPI-06, KPI-07 y KPI-09)
-WITH ${studentCtes(conds)}
-${TRAMOS.map(parte).join('\n  UNION ALL\n')}`;
+${studentTables(conds)}
+WITH ${EST}
+${TRAMOS.map(parte).join('\n  UNION ALL\n')}${opt()}`;
   return { sql, p };
 }
 

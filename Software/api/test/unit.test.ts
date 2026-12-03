@@ -10,7 +10,7 @@ import type { AiCfg, AiInput } from '../src/ai/types.js';
 import { allowed } from '../src/app.js';
 import { signToken, verifyToken } from '../src/lib/auth.js';
 import { canMove } from '../src/lib/bienestar.js';
-import { inlineParams } from '../src/lib/db.js';
+import { inlineParams, withQueryOptions } from '../src/lib/db.js';
 import { hidden } from '../src/lib/kanon.js';
 import { KPIS, kpiQuery } from '../src/lib/kpi.js';
 import { COUNT_MEASURES, MEASURES, validFor } from '../src/lib/model.js';
@@ -283,5 +283,22 @@ describe('interpretación del diagnóstico con IA', () => {
       rows: [{ type: 'data', label: 'x', cells: { a: { v: 5, sup: true } } }, { type: 'data', label: 'y', cells: { a: { v: 7, e: 'bueno' } } }] }] });
     expect(c.bloques[0]!.filas[0]!.celdas.A).toEqual({ v: null });
     expect(c.bloques[0]!.filas[1]!.celdas.A).toEqual({ v: 7, e: 'bueno' });
+  });
+});
+
+describe('opciones de consulta para RDS pequeño (tope de memoria y cruces por bucle)', () => {
+  const O = 'MAX_GRANT_PERCENT = 5, LOOP JOIN';
+  const opt = (o: string) => `\nOPTION (${o})`;
+  it('se añaden a un SELECT o WITH simple, también si empieza con comentario o termina en punto y coma', () => {
+    expect(withQueryOptions('SELECT 1', O)).toBe('SELECT 1' + opt(O));
+    expect(withQueryOptions('-- KPI-01\nSELECT a FROM t WHERE x = @p;', O)).toBe('-- KPI-01\nSELECT a FROM t WHERE x = @p' + opt(O));
+    expect(withQueryOptions('WITH c AS (SELECT 1 x) SELECT * FROM c ORDER BY x', O)).toBe('WITH c AS (SELECT 1 x) SELECT * FROM c ORDER BY x' + opt(O));
+  });
+  it('no tocan otras sentencias, las que ya traen OPTION ni cuando están desactivadas', () => {
+    expect(withQueryOptions('EXEC dbo.usp_ETL_Completo', O)).toBe('EXEC dbo.usp_ETL_Completo');
+    expect(withQueryOptions('UPDATE t SET a = 1', O)).toBe('UPDATE t SET a = 1');
+    expect(withQueryOptions('SELECT 1; SELECT 2', O)).toBe('SELECT 1; SELECT 2');
+    expect(withQueryOptions('SELECT 1 OPTION (MAXDOP 1)', O)).toBe('SELECT 1 OPTION (MAXDOP 1)');
+    expect(withQueryOptions('SELECT 1', '')).toBe('SELECT 1');
   });
 });

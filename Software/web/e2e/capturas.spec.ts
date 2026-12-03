@@ -16,7 +16,6 @@ const PAGES: [string, string, readonly [string, string] | null][] = [
   ['10-etl', '/etl', BIENESTAR],
   ['11-configuracion', '/configuracion', BIENESTAR],
   ['12-laboratorio-sql', '/sql', BIENESTAR],
-  ['13-evidencia', '/evidencia', BIENESTAR],
   ['14-mis-resultados', '/mi', student(1001)],
   ['15-encuesta', '/mi/encuesta', student(1001)],
   ['16-registro', '/mi/registro', student(1001)],
