@@ -25,9 +25,13 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_ETL_Completo AS
 BEGIN
   SET NOCOUNT ON;
+  -- Si el cliente cancela (p. ej., la API corta por tiempo), la transacción se deshace en el acto.
+  -- Sin esto quedaba abierta en la conexión, con los hechos bloqueados para el resto de la aplicación.
+  SET XACT_ABORT ON;
   SET QUOTED_IDENTIFIER ON;
   SET LANGUAGE Spanish;      -- nombres de mes y día en español (DATENAME)
   DECLARE @run INT, @n INT = 0, @leidas INT, @tot INT;
+  DECLARE @t DATETIME2, @tiempos VARCHAR(500) = '';   -- tiempo de cada sentencia de la Parte B (va a AUDITORIA_ETL.mensaje)
 
   INSERT AUDITORIA_ETL(paso) VALUES ('Dimensiones'); SET @run = SCOPE_IDENTITY();
   BEGIN TRY
@@ -211,16 +215,26 @@ BEGIN
 
     /*==========================================================================
      PARTE B. HECHOS
+     Nota de memoria: en RDS db.t3.micro (1 GB para Windows y SQL Server Express) el servidor
+     dispone de unos 4 MB para las consultas. Los INSERT que unen con las dimensiones mediante
+     hash pedían más, esperaban 25 s cada uno y el ETL completo tardaba unos 40 minutos.
+     OPTION (LOOP JOIN, MAXDOP 1) une por índice sin pedir esa memoria; el resultado es el mismo.
+     Los DELETE llevan WITH (TABLOCK): un solo bloqueo de tabla y el montón libera sus páginas.
+     Al borrar, SQL Server ordena las filas para quitarlas de los dos índices de cada hecho; con
+     38 727 filas ese orden no cabía en la memoria y vaciar Hecho_Interaccion tardaba 2-3 minutos.
+     Por eso las tablas grandes se vacían por tandas de 5 000 filas (dentro de la misma transacción).
     ==========================================================================*/
-    INSERT AUDITORIA_ETL(paso) VALUES ('Hechos'); SET @run = SCOPE_IDENTITY(); SET @n = 0;
+    INSERT AUDITORIA_ETL(paso) VALUES ('Hechos'); SET @run = SCOPE_IDENTITY(); SET @n = 0; SET @t = SYSDATETIME();
 
     ---------------------------------------------------------------- B.1 Hecho_Bienestar y Hecho_Dominio
     -- Preparando datos: una fila por encuesta completa (25 respuestas: 5 SWLS + 12 SPANE + 8 Florecimiento).
     -- Los umbrales se leen de REGLA_BIENESTAR; la variación usa LAG entre las olas del estudiante; el cambio es
     -- relevante a partir de CAMBIO_RELEVANTE puntos; "Aplicó" = recomendaciones aplicadas entre la encuesta
     -- anterior (o el inicio del periodo) y esta encuesta.
-    DELETE FROM Mart_Bienestar.dbo.Hecho_Dominio;
-    DELETE FROM Mart_Bienestar.dbo.Hecho_Bienestar;
+    DELETE FROM Mart_Bienestar.dbo.Hecho_Dominio WITH (TABLOCK);
+    SET @tiempos += 'del_dominio ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
+    DELETE FROM Mart_Bienestar.dbo.Hecho_Bienestar WITH (TABLOCK);
+    SET @tiempos += 'del_bienestar ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     IF OBJECT_ID('tempdb..#enc') IS NOT NULL DROP TABLE #enc;
     WITH u AS (
       SELECT SufSWLS     = MAX(IIF(codigo = 'SUF_SWLS',        valor, NULL)),
@@ -267,6 +281,7 @@ BEGIN
                          ELSE 'Sin recomendaciones' END
     INTO #enc
     FROM c;
+    SET @tiempos += 'enc ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
 
     INSERT INTO Mart_Bienestar.dbo.Hecho_Bienestar
     (KeyEstudiante, KeyTiempo, KeyPrograma, KeyTrayectoria, id_encuesta, PuntajeSWLS, AfectoPositivo, AfectoNegativo, BalanceAfectivo,
@@ -289,9 +304,11 @@ BEGIN
          INNER JOIN Mart_Bienestar.dbo.DimTiempo dt               ON dt.idfecha = e.fecha_aplicacion
          INNER JOIN Mart_Bienestar.dbo.DimProgramaAcademico dp    ON dp.id_escuela = est.id_escuela
          INNER JOIN Mart_Bienestar.dbo.DimTrayectoria dy          ON dy.DominiosSuficientes = e.Dom AND dy.CategoriaCambio = e.Cambio
-                                                                 AND dy.UsoRecomendaciones = e.Uso;
+                                                                 AND dy.UsoRecomendaciones = e.Uso
+    OPTION (LOOP JOIN, MAXDOP 1);   -- ver nota de memoria en la cabecera de la Parte B
     SET @n += @@ROWCOUNT;
 
+    SET @tiempos += 'ins_bienestar ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     -- Hecho_Dominio: una fila por encuesta y dominio (3 por encuesta), con la suficiencia de cada dominio
     INSERT INTO Mart_Bienestar.dbo.Hecho_Dominio
     (KeyEstudiante, KeyTiempo, KeyPrograma, KeyDominio, id_encuesta, DominioSuficiente, NroEvaluaciones)
@@ -306,13 +323,20 @@ BEGIN
          INNER JOIN Mart_Bienestar.dbo.DimEstudiante de           ON de.cod_estudiante = est.cod_estudiante
          INNER JOIN Mart_Bienestar.dbo.DimTiempo dt               ON dt.idfecha = e.fecha_aplicacion
          INNER JOIN Mart_Bienestar.dbo.DimProgramaAcademico dp    ON dp.id_escuela = est.id_escuela
-         INNER JOIN Mart_Bienestar.dbo.DimDominio dd              ON dd.Dominio = v.dominio;
+         INNER JOIN Mart_Bienestar.dbo.DimDominio dd              ON dd.Dominio = v.dominio
+    OPTION (LOOP JOIN, MAXDOP 1);   -- ver nota de memoria en la cabecera de la Parte B
     SET @n += @@ROWCOUNT;
     DROP TABLE #enc;
 
+    SET @tiempos += 'ins_dominio ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     ---------------------------------------------------------------- B.2 Hecho_Interaccion
     -- Una fila por interacción. Horas significativas: solo valoración 4 o 5
-    DELETE FROM Mart_Bienestar.dbo.Hecho_Interaccion;
+    WHILE 1 = 1   -- por tandas: ver nota de memoria en la cabecera de la Parte B
+    BEGIN
+      DELETE TOP (5000) FROM Mart_Bienestar.dbo.Hecho_Interaccion WITH (TABLOCK);
+      IF @@ROWCOUNT < 5000 BREAK;
+    END
+    SET @tiempos += 'del_interaccion ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     INSERT INTO Mart_Bienestar.dbo.Hecho_Interaccion
     (KeyEstudiante, KeyTiempo, KeyPrograma, KeyInteraccion, id_registro, HorasSignificativas, ValoracionInteraccion, NroInteracciones)
     SELECT de.KeyEstudiante, dt.KeyTiempo, dp.KeyPrograma, di.KeyInteraccion, ri.id_registro,
@@ -324,12 +348,19 @@ BEGIN
          INNER JOIN Mart_Bienestar.dbo.DimEstudiante de           ON de.cod_estudiante = est.cod_estudiante
          INNER JOIN Mart_Bienestar.dbo.DimTiempo dt               ON dt.idfecha = ri.fecha
          INNER JOIN Mart_Bienestar.dbo.DimProgramaAcademico dp    ON dp.id_escuela = est.id_escuela
-         INNER JOIN Mart_Bienestar.dbo.DimInteraccionSocial di    ON di.id_tipo_inter = ri.id_tipo_inter;
+         INNER JOIN Mart_Bienestar.dbo.DimInteraccionSocial di    ON di.id_tipo_inter = ri.id_tipo_inter
+    OPTION (LOOP JOIN, MAXDOP 1);   -- ver nota de memoria en la cabecera de la Parte B
     SET @n += @@ROWCOUNT;
 
+    SET @tiempos += 'ins_interaccion ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     ---------------------------------------------------------------- B.3 Hecho_Actividad
     -- Una fila por actividad registrada
-    DELETE FROM Mart_Bienestar.dbo.Hecho_Actividad;
+    WHILE 1 = 1   -- por tandas: ver nota de memoria en la cabecera de la Parte B
+    BEGIN
+      DELETE TOP (5000) FROM Mart_Bienestar.dbo.Hecho_Actividad WITH (TABLOCK);
+      IF @@ROWCOUNT < 5000 BREAK;
+    END
+    SET @tiempos += 'del_actividad ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     INSERT INTO Mart_Bienestar.dbo.Hecho_Actividad
     (KeyEstudiante, KeyTiempo, KeyPrograma, KeyActividad, id_registro, MinutosActividad)
     SELECT de.KeyEstudiante, dt.KeyTiempo, dp.KeyPrograma, da.KeyActividad, ra.id_registro,
@@ -339,13 +370,20 @@ BEGIN
          INNER JOIN Mart_Bienestar.dbo.DimEstudiante de           ON de.cod_estudiante = est.cod_estudiante
          INNER JOIN Mart_Bienestar.dbo.DimTiempo dt               ON dt.idfecha = ra.fecha
          INNER JOIN Mart_Bienestar.dbo.DimProgramaAcademico dp    ON dp.id_escuela = est.id_escuela
-         INNER JOIN Mart_Bienestar.dbo.DimActividad da            ON da.id_actividad = ra.id_actividad;
+         INNER JOIN Mart_Bienestar.dbo.DimActividad da            ON da.id_actividad = ra.id_actividad
+    OPTION (LOOP JOIN, MAXDOP 1);   -- ver nota de memoria en la cabecera de la Parte B
     SET @n += @@ROWCOUNT;
 
+    SET @tiempos += 'ins_actividad ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     ---------------------------------------------------------------- B.4 Hecho_HabitoSemanal
     -- Una fila por semana cerrada por el estudiante (incluye las semanas sin registros, con 0).
     -- DiasActividadFisica: fechas distintas con actividad física de 10 minutos o más (no es aditiva entre actividades).
-    DELETE FROM Mart_Bienestar.dbo.Hecho_HabitoSemanal;
+    WHILE 1 = 1   -- por tandas: ver nota de memoria en la cabecera de la Parte B
+    BEGIN
+      DELETE TOP (5000) FROM Mart_Bienestar.dbo.Hecho_HabitoSemanal WITH (TABLOCK);
+      IF @@ROWCOUNT < 5000 BREAK;
+    END
+    SET @tiempos += 'del_habito ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     INSERT INTO Mart_Bienestar.dbo.Hecho_HabitoSemanal
     (KeyEstudiante, KeyTiempo, KeyPrograma, id_registro_semanal, HorasSemana, DiasActividadFisica, NroRegistrosSemana)
     SELECT de.KeyEstudiante, dt.KeyTiempo, dp.KeyPrograma, s.id_registro_semanal,
@@ -368,9 +406,11 @@ BEGIN
          INNER JOIN Mart_Bienestar.dbo.DimProgramaAcademico dp    ON dp.id_escuela = est.id_escuela;
     SET @n += @@ROWCOUNT;
 
+    SET @tiempos += 'ins_habito ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     ---------------------------------------------------------------- B.5 Hecho_Seguimiento
     -- Hecho de estado: al recargarse refleja los cambios de estado hechos en la aplicación
-    DELETE FROM Mart_Bienestar.dbo.Hecho_Seguimiento;
+    DELETE FROM Mart_Bienestar.dbo.Hecho_Seguimiento WITH (TABLOCK);
+    SET @tiempos += 'del_seguimiento ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     INSERT INTO Mart_Bienestar.dbo.Hecho_Seguimiento
     (KeyEstudiante, KeyTiempo, KeyPrograma, KeySeguimiento, id_seguimiento, NroSeguimientos, NroSeguimientosCerrados)
     SELECT de.KeyEstudiante, dt.KeyTiempo, dp.KeyPrograma, ds.KeySeguimiento, sg.id_seguimiento,
@@ -383,12 +423,15 @@ BEGIN
          INNER JOIN Mart_Bienestar.dbo.DimProgramaAcademico dp    ON dp.id_escuela = est.id_escuela
          INNER JOIN Mart_Bienestar.dbo.DimSeguimiento ds          ON ds.id_regla = sg.id_regla
                                                                  AND ds.Estado = CASE sg.estado WHEN 'ABIERTO' THEN 'Abierto' WHEN 'EN_CONTACTO' THEN 'En contacto'
-                                                                                                WHEN 'DERIVADO' THEN 'Derivado' ELSE 'Cerrado' END;
+                                                                                                WHEN 'DERIVADO' THEN 'Derivado' ELSE 'Cerrado' END
+    OPTION (LOOP JOIN, MAXDOP 1);   -- ver nota de memoria en la cabecera de la Parte B
     SET @n += @@ROWCOUNT;
 
+    SET @tiempos += 'ins_seguimiento ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     ---------------------------------------------------------------- B.6 Hecho_Recomendacion
     -- Hecho de estado: al recargarse refleja lo que el estudiante marcó como vista, aplicada o descartada
-    DELETE FROM Mart_Bienestar.dbo.Hecho_Recomendacion;
+    DELETE FROM Mart_Bienestar.dbo.Hecho_Recomendacion WITH (TABLOCK);
+    SET @tiempos += 'del_recomendacion ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     INSERT INTO Mart_Bienestar.dbo.Hecho_Recomendacion
     (KeyEstudiante, KeyTiempo, KeyPrograma, KeyRecomendacion, id_recomendacion, NroRecomendaciones, NroRecomendacionesAplicadas)
     SELECT de.KeyEstudiante, dt.KeyTiempo, dp.KeyPrograma, dr.KeyRecomendacion, rc.id_recomendacion,
@@ -403,10 +446,13 @@ BEGIN
                                                                                                      WHEN 'AUTOCUIDADO' THEN 'Autocuidado' ELSE 'Apoyo' END
                                                                  AND dr.Origen = IIF(rc.origen = 'IA', 'IA', 'Regla')
                                                                  AND dr.Estado = CASE rc.estado WHEN 'NUEVA' THEN 'Nueva' WHEN 'VISTA' THEN 'Vista'
-                                                                                                WHEN 'APLICADA' THEN 'Aplicada' ELSE 'Descartada' END;
+                                                                                                WHEN 'APLICADA' THEN 'Aplicada' ELSE 'Descartada' END
+    OPTION (LOOP JOIN, MAXDOP 1);   -- ver nota de memoria en la cabecera de la Parte B
     SET @n += @@ROWCOUNT;
 
+    SET @tiempos += 'ins_recomendacion ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
     COMMIT;
+    SET @tiempos += 'commit ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
 
     -- Auditoría: leídas del OLTP, cargadas en el mart y rechazadas (p. ej., encuestas incompletas)
     SELECT @leidas = (SELECT COUNT(*) FROM BienestarOLTP.dbo.ENCUESTA_BIENESTAR)
@@ -418,7 +464,9 @@ BEGIN
     SELECT @tot = (SELECT COUNT(*) FROM Hecho_Bienestar) + (SELECT COUNT(*) FROM Hecho_Interaccion)
                 + (SELECT COUNT(*) FROM Hecho_Actividad) + (SELECT COUNT(*) FROM Hecho_HabitoSemanal)
                 + (SELECT COUNT(*) FROM Hecho_Seguimiento) + (SELECT COUNT(*) FROM Hecho_Recomendacion);
-    UPDATE AUDITORIA_ETL SET fin = SYSDATETIME(), leidas = @leidas, insertadas = @n, rechazadas = @leidas - @tot, estado = 'OK' WHERE id_run = @run;
+    SET @tiempos += 'conteos ' + CAST(DATEDIFF(MILLISECOND, @t, SYSDATETIME()) AS VARCHAR(10)) + ' ms; '; SET @t = SYSDATETIME();
+    UPDATE AUDITORIA_ETL SET fin = SYSDATETIME(), leidas = @leidas, insertadas = @n, rechazadas = @leidas - @tot, estado = 'OK', mensaje = @tiempos WHERE id_run = @run;
+    RAISERROR('Tiempos de la Parte B: %s', 0, 1, @tiempos) WITH NOWAIT;
   END TRY
   BEGIN CATCH
     IF @@TRANCOUNT > 0 ROLLBACK;
